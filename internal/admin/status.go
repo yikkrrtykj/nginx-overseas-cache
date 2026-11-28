@@ -114,6 +114,9 @@ type Traffic struct {
 	NginxState       string         `json:"nginxState"`
 	State            string         `json:"state"`
 	ObservedAt       time.Time      `json:"observedAt"`
+	WindowFrom       time.Time      `json:"windowFrom"`
+	WindowThrough    time.Time      `json:"windowThrough"`
+	SampleBounded    bool           `json:"sampleBounded"`
 	Entries          int            `json:"entries"`
 	Errors           int            `json:"errors"`
 	ResponseBytes    int64          `json:"responseBytes"`
@@ -148,6 +151,7 @@ func ReadTraffic(path string, now time.Time) Traffic {
 	out.Counts = map[string]int{}
 	const interval = 5 * time.Minute
 	startTime := now.Truncate(interval).Add(-5 * interval)
+	out.WindowFrom, out.WindowThrough, out.SampleBounded = startTime, now, start > 0
 	out.Points = make([]TrafficPoint, 6)
 	for i := range out.Points {
 		out.Points[i].Time = startTime.Add(time.Duration(i) * interval)
@@ -156,6 +160,15 @@ func ReadTraffic(path string, now time.Time) Traffic {
 		var line trafficLine
 		if json.Unmarshal(lines.Bytes(), &line) != nil || line.Time.IsZero() ||
 			line.Bytes < 0 || line.Bytes > 1<<40 || line.Status < 100 || line.Status > 599 {
+			continue
+		}
+		if line.Time.After(now) {
+			continue
+		}
+		if line.Time.After(out.ObservedAt) {
+			out.ObservedAt = line.Time
+		}
+		if line.Time.Before(startTime) {
 			continue
 		}
 		out.Entries++
@@ -170,16 +183,9 @@ func ReadTraffic(path string, now time.Time) Traffic {
 			}
 		}
 		out.UpstreamRequests += attempts
-		if !line.Time.Before(startTime) && !line.Time.After(now.Add(time.Second)) {
-			i := int(line.Time.Sub(startTime) / interval)
-			if i >= 0 && i < len(out.Points) {
-				out.Points[i].Entries++
-				out.Points[i].UpstreamRequests += attempts
-			}
-		}
-		if line.Time.After(out.ObservedAt) {
-			out.ObservedAt = line.Time
-		}
+		i := int(line.Time.Sub(startTime) / interval)
+		out.Points[i].Entries++
+		out.Points[i].UpstreamRequests += attempts
 		switch line.Cache {
 		case "HIT", "MISS", "BYPASS", "STALE", "EXPIRED", "UPDATING", "REVALIDATED":
 			out.Counts[line.Cache]++
@@ -191,7 +197,7 @@ func ReadTraffic(path string, now time.Time) Traffic {
 	if lines.Err() != nil {
 		return Traffic{State: "unknown"}
 	}
-	if out.Entries > 0 {
+	if !out.ObservedAt.IsZero() {
 		out.State = "healthy"
 		if now.Sub(out.ObservedAt) > time.Minute {
 			out.State = "stale"

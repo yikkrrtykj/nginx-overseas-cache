@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/configstore"
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/netguard"
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/ops"
 )
 
 var version = "dev"
@@ -155,6 +157,7 @@ func main() {
 		log.Fatal("invalid configuration socket")
 	}
 
+	go ops.PublishConsole(ctx, runtime.GOARCH)
 	server := &http.Server{Handler: configstore.RPC(s), MaxHeaderBytes: 8 << 10, ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 78 * time.Second, IdleTimeout: 5 * time.Second}
 	shutdown := make(chan error, 1)

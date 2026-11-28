@@ -33,3 +33,14 @@ Installation first stages the root-owned recovery entrypoint in `/usr/local/lib/
 A pending installation record names the saved snapshot and binds its contents to a checksum. The active file under `/run` is a temporary permission to activate a validated trial. The gate also verifies the installation lock and the owning process identity. A stale file cannot authorize startup. The gate can restore before a service starts when no managed process is running. If starting a service while managed processes are running would require a synchronous systemd stop or reload inside the gate, startup fails and the journal is retained. Use `sudo bash scripts/install-admin.sh recover` from the verified release to restore the confirmed deployment in the same boot. Inspect `journalctl -u overseas-cache-recovery.service` if recovery cannot finish. While an installation journal exists, the V2 configuration helper refuses configuration reads, writes and configuration-only recovery under the shared configuration lock. Use installer recovery before manually reloading Nginx during an interrupted installation. While upgrading an older V2 helper, keep configuration changes paused until install or recovery completes. An early interruption can leave the previous helper active against the existing files. Admin password migration consumes a bounded regular file captured inside the protected snapshot.
 
 After decommissioning, keep the recovery entrypoint and its dependencies while either pending journal exists. When no V2 service will be used, verify that both journals are absent with the installation and configuration operations quiesced. Remove only the three package-owned `overseas-cache-recovery.conf` drop-ins, then the recovery unit, recovery entrypoint and its recovery binary, and run `systemctl daemon-reload`. Leave other Nginx drop-ins and deployment backups under operator ownership.
+
+## Preflight and post-install confirmation
+
+Run the archive's `bin/overseas-ops preflight --archive … --checksums …` before
+install, then `sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep`.
+The installer shares the core host prerequisites. The full operator report
+adds site observations and optional explicitly authorized network checks.
+Match the installed source ID and running binary identity with the package
+before changing upstream settings. The installed command supports `--version`.
+Use the [operations runbook](OPERATIONS.md) and the
+[version-bound site checklist](PREPRODUCTION-SITE-CHECKLIST.md).

@@ -36,3 +36,10 @@ node --test tests/test_admin_ui.cjs
 - [界面规范](design.md)
 - [前端选型 ADR](docs/ADR-001.md)
 - [性能验证](docs/PERFORMANCE.md)
+
+## V2 Operations and qualification
+
+- [Preflight, Doctor and troubleshooting](docs/OPERATIONS.md)
+- [Renderer acceptance](docs/RENDERER-ACCEPTANCE.md)
+- [Release preparation](docs/RELEASE.md)
+- [Support matrix and acceptance](docs/V2-PRODUCTIZATION.md)

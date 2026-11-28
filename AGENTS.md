@@ -18,3 +18,8 @@ Use [design.md](design.md) and the shared tokens in `web/static/app.css`. Type n
 ## Verification and review
 
 Run `go vet ./...` and the Go suite with the race detector, the Python/Node V1 regression suite, TypeScript strict checks, frontend lint, browser tests and the applicable installation tests. Functional changes should include focused regression evidence. Verify the rendered console at 1920×1080, 1440×900, 1280×720 and the mobile width supported by the browser suite. Record observed results from the final commit, including artifacts, failures and unresolved review threads. Merge and deploy from a separate approved action.
+
+Use [operations](docs/OPERATIONS.md) and [release preparation](docs/RELEASE.md)
+when changing system checks or packages. Release work publishes run Artifacts
+through a read-only workflow. Keep Renderer/OBS evidence classes distinct and
+pin historical fixture commits and trees.

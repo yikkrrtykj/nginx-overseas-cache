@@ -28,10 +28,10 @@ for unit in "${units[@]}"; do paths+=("/etc/systemd/system/$unit"); done
 for cmd in nginx systemctl flock install runuser awk dpkg tar sha256sum; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
 
 if [[ $action == install ]]; then
-    version=$(nginx -v 2>&1)
-    version=${version##*/}
-    version=${version%% *}
-    dpkg --compare-versions "$version" ge 1.19.3 || die 'Nginx 1.19.3 or newer is required'
+    [[ -x $source_dir/bin/overseas-ops && -f $source_dir/build.json ]] ||
+        die 'run from a complete V2 release archive (see docs/DEPLOYMENT.md)'
+    "$source_dir/bin/overseas-ops" preflight --installer-prerequisites ||
+        die 'host prerequisites failed; resolve the reported deployment blockers'
 fi
 
 process_start() {
@@ -355,6 +355,7 @@ if [[ $action == install ]]; then
         [[ -x $source_dir/bin/$bin ]] || die 'run from a built V2 release archive (see docs/DEPLOYMENT.md)'
         "$source_dir/bin/$bin" --version >/dev/null || die "binary $bin cannot run on this host"
     done
+    printf 'Install phase: validate package and prepare recovery gate. Candidate version: %s\n' "$("$source_dir/bin/overseas-ops" --version)"
     install_recovery_gate
 fi
 if [[ -e $journal ]]; then recover_install online; fi
@@ -384,6 +385,14 @@ if [[ $action == rollback || $action == uninstall ]]; then
     exit 0
 fi
 
+existing=v1
+if [[ -x $app/bin/overseas-admin ]]; then
+    existing=v2-upgrade
+    if [[ -f $app/build.json ]] && cmp -s "$app/build.json" "$source_dir/build.json"; then existing=v2-reinstall; fi
+elif [[ ! -f $site && ! -f $etc/admin.env ]]; then
+    existing=fresh
+fi
+printf 'Install phase: preserve current state (%s).\n' "$existing"
 workspace=$(mktemp -d -- "$history/stage.XXXXXX")
 snapshot=$(mktemp -d -- "$history/before.XXXXXX")
 rmdir "$snapshot"
@@ -444,10 +453,12 @@ if [[ -f $upstream ]]; then
     ' "$template" > "$workspace/upstream"
 fi
 
+printf 'Install phase: stage the managed binaries and configuration.\n'
 stop_v2
-for bin in overseas-admin ws-fanout config-helper; do
+for bin in overseas-admin ws-fanout config-helper overseas-ops; do
     install_atomic "$source_dir/bin/$bin" "$app/bin/$bin" 0755
 done
+install_atomic "$source_dir/build.json" "$app/build.json" 0644
 if [[ ! -f $state/admin-password.json ]]; then
     if [[ -f $etc/admin-password.json ]]; then
         install -m 0600 -o overseas-admin -g overseas-admin "$etc/admin-password.json" "$state/admin-password.json"
@@ -514,6 +525,7 @@ EOF
 install_atomic "$workspace/logrotate" /etc/logrotate.d/overseas-cache-v2 0644
 systemctl daemon-reload
 nginx -t -q >/dev/null 2>&1 || die 'Nginx validation failed before service activation'
+printf 'Install phase: trial service activation and health checks.\n'
 allow_activation
 systemctl reset-failed ws-fanout.service overseas-cache-admin.service 2>/dev/null || true
 systemctl enable --now ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service >/dev/null
@@ -531,4 +543,5 @@ if command -v curl >/dev/null; then
 fi
 if [[ ! -e $history/original ]]; then ln -s -- "$(basename "$snapshot")" "$history/original"; fi
 finish_pending
-printf 'V2 installed. Management defaults to http://127.0.0.1:23000.\n'
+printf 'V2 installed (%s). Default management address: http://127.0.0.1:23000.\n' "$("$app/bin/overseas-ops" --version)"
+printf 'Read-only health report: %s/bin/overseas-ops doctor\n' "$app"

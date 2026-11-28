@@ -1,8 +1,11 @@
 name: Nginx and installer crash recovery
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'cmd/config-helper/**'
+      - 'cmd/overseas-ops/**'
+      - 'internal/ops/**'
       - 'internal/configstore/**'
       - 'internal/atomicfile/**'
       - 'scripts/**'
@@ -11,9 +14,8 @@ on:
       - '.github/workflows/deployment-recovery.yml'
 permissions:
   contents: read
-  actions: read
 concurrency:
-  group: deployment-recovery-${{ github.event.pull_request.number }}
+  group: deployment-recovery-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   candidate:
@@ -21,7 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
@@ -29,9 +32,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Build the exact PR revision
+      - name: Build the exact requested revision
         env:
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           git rev-parse HEAD 'HEAD^{tree}'
@@ -39,10 +42,21 @@ jobs:
           go test ./internal/configstore ./cmd/config-helper
           bash scripts/build-release.sh
           ( cd dist && sha256sum --check SHA256SUMS )
+          bash tests/qualification/build-baselines.sh
       - uses: actions/upload-artifact@v6
         with:
           name: recovery-linux-release
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: recovery-original-baseline
+          path: original-dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: recovery-intermediate-baseline
+          path: prior-dist/
           if-no-files-found: error
   reboot:
     needs: candidate
@@ -55,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v7
@@ -64,9 +78,7 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v7
         with:
-          github-token: ${{ github.token }}
-          run-id: 46076576495
-          artifact-ids: '15236030131'
+          name: recovery-original-baseline
           path: legacy-dist
       - run: |
           sudo apt-get update
@@ -89,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v7
@@ -98,9 +110,7 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v7
         with:
-          github-token: ${{ github.token }}
-          run-id: 46122474079
-          name: linux-release
+          name: recovery-intermediate-baseline
           path: prior-dist
       - run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/qualification/recovery-boundaries.sh
       - uses: actions/upload-artifact@v6

@@ -45,9 +45,9 @@
       </section>
       <div class="split">
         <section id="traffic" class="panel" aria-labelledby="traffic-title">
-          <div class="section-head"><div><h2 id="traffic-title">缓存与流量</h2><p>Nginx 访问日志 · 最新日志样本</p></div><span class="status" id="traffic-state" data-tone="loading">读取中</span></div>
+          <div class="section-head"><div><h2 id="traffic-title">缓存与流量</h2><p id="traffic-window">Nginx 访问日志</p></div><span class="status" id="traffic-state" data-tone="loading">读取中</span></div>
           <div class="compact-metrics">
-            <div><span>命中率</span><strong id="hit-rate">—</strong></div><div><span>响应量</span><strong id="response-bytes">—</strong></div><div><span>上游请求</span><strong id="origin-requests">—</strong></div>
+            <div><span>样本请求</span><strong id="traffic-requests">—</strong></div><div><span>命中率</span><strong id="hit-rate">—</strong></div><div><span>响应量</span><strong id="response-bytes">—</strong></div><div><span>上游请求</span><strong id="origin-requests">—</strong></div>
           </div>
           <div class="chart" id="upstream-trend" role="group" aria-label="上游请求趋势，最近约三十分钟，每格五分钟" hidden></div>
           <div id="cache-counts" class="data-list"><p class="empty">正在读取访问日志…</p></div>
@@ -55,6 +55,13 @@
         <section id="diagnostics" class="panel" aria-labelledby="diagnostics-title">
           <div class="section-head"><div><h2 id="diagnostics-title">诊断</h2><p>运行状态与近期异常</p></div></div>
           <dl class="data-list">
+            <div><dt>安装版本</dt><dd id="diag-build">UNKNOWN</dd></div>
+            <div><dt>宿主架构 / 运行时间</dt><dd id="diag-host">UNKNOWN</dd></div>
+            <div><dt>Recovery Gate</dt><dd id="diag-gate">UNKNOWN</dd></div>
+            <div><dt>安装 / 配置事务</dt><dd id="diag-pending">UNKNOWN</dd></div>
+            <div><dt>回滚快照</dt><dd id="diag-snapshot">UNKNOWN</dd></div>
+            <div><dt>缓存卷可用 / 总量</dt><dd id="diag-cache">UNKNOWN</dd></div>
+            <div><dt>系统采样时间</dt><dd id="diag-time">UNKNOWN</dd></div>
             <div><dt>Admin API</dt><dd id="diag-admin">等待响应</dd></div>
             <div><dt>Nginx 流量证据</dt><dd id="diag-nginx">—</dd></div>
             <div><dt>Fanout 运行时间</dt><dd id="uptime">—</dd></div>
@@ -63,6 +70,7 @@
             <div><dt>发送队列溢出</dt><dd id="overflows">—</dd></div>
             <div><dt>Go 协程</dt><dd id="goroutines">—</dd></div>
           </dl>
+          <dl class="data-list" id="diag-services"></dl>
         </section>
       </div>
       <section id="configuration" class="panel" aria-labelledby="config-title">

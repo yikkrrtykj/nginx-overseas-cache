@@ -24,3 +24,8 @@
 参考 Linear 的导航与层级、Cloudflare 的缓存结果语义、UniFi 的对象下钻、Grafana 的时间与数据来源和 Vercel 的可追溯配置状态。站内布局、图标及配色由本仓库维护。
 
 任何 UI 交付都要在真实浏览器检查表格、布局、对比度、焦点、弹窗与离线加载。使用 [界面基准脚本](tests/browser.cjs) 同时生成 V1/V2 四种尺寸及加载、空、错误、过期场景。截图数据来自隔离测试夹具。
+
+The diagnostics section reuses Graphite's existing description lists and numeric
+labels. Live status, observed traffic and system inspection timestamps are kept
+independent. Protected diagnostics that are absent or expired display
+`UNAVAILABLE` or `STALE`.

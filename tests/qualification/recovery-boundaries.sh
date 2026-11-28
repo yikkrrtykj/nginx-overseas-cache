@@ -2,6 +2,9 @@
 # Run only on a disposable GitHub-hosted VM with real systemd.
 set -Eeuo pipefail
 [[ $EUID == 0 && $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
+# The disposable GitHub image preinstalls tools under a writable /opt.
+sudo chown root:root /opt
+sudo chmod go-w /opt
 out=$PWD/artifacts/recovery-boundaries
 mkdir -p "$out"
 exec > >(tee "$out/boundaries.log") 2>&1

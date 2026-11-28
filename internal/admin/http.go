@@ -21,6 +21,7 @@ import (
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/configstore"
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/discovery"
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/ops"
 )
 
 const cookieName = "overseas_admin_session"
@@ -335,6 +336,17 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, path, session strin
 		jsonReply(w, 200, map[string]any{"ok": true, "config": result.Config, "csrfToken": nonce})
 	case "/api/status":
 		jsonReply(w, 200, map[string]any{"ok": true, "status": readStatus(s.options.StatusFile, time.Now())})
+	case "/api/diagnostics":
+		if r.URL.RawQuery != "" {
+			failure(w, 400, "系统诊断不接受参数")
+			return
+		}
+		report, err := ops.ReadConsole()
+		if err != nil {
+			failure(w, 503, "系统诊断不可用")
+			return
+		}
+		jsonReply(w, 200, map[string]any{"ok": true, "diagnostics": report})
 	case "/api/traffic":
 		traffic := ReadTraffic(s.options.TrafficFile, time.Now())
 		traffic.NginxState = "unknown"
