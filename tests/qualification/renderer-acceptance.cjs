@@ -86,8 +86,8 @@ async function visibleFrame(page, epoch = 0, count = 2) {
 
 async function networkCount(wanted) {
   for (let attempt = 0; attempt < 30; attempt++) {
-    const body = execFileSync('/usr/bin/curl', ['--noproxy', '*', '--fail', '--silent',
-      '--max-time', '2', '--max-filesize', '4096', fixture], {encoding: 'utf8', timeout: 2500});
+    const body = execFileSync('/usr/bin/curl', ['-q', '--noproxy', '*', '--fail', '--silent',
+      '--resolve', 'webcoder.atum.live:443:93.184.215.254', '--max-time', '2', '--max-filesize', '4096', fixture], {encoding: 'utf8', timeout: 2500});
     const result = JSON.parse(body);
     if (result.active === wanted && result.connections === wanted) return;
     if (attempt === 29 && Number.isSafeInteger(result.active) && Number.isSafeInteger(result.connections)) {
@@ -109,9 +109,17 @@ async function interruptFixtureNetwork() {
       apply('-I', rule);
       active.push(rule);
     }
-    await new Promise(resolve => setTimeout(resolve, 950));
+    await new Promise(resolve => setTimeout(resolve, 3800));
+    const counters = execFileSync(command, ['-L', 'OUTPUT', '-v', '-n', '-x'], {encoding: 'utf8', timeout: 3000});
+    const matched = counters.split('\n').filter(line => line.includes('/* renderer-qualification */'))
+      .map(line => Number(line.trim().split(/\s+/)[0]));
+    assert.ok(matched.some(packets => packets > 0), 'fixture interruption matched no packets');
   } finally {
-    for (const rule of active.reverse()) apply('-D', rule);
+    let cleanupError;
+    for (const rule of active.reverse()) {
+      try { apply('-D', rule); } catch (error) { cleanupError ??= error; }
+    }
+    if (cleanupError) throw cleanupError;
   }
 }
 

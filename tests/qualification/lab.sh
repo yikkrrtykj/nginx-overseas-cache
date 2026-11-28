@@ -499,7 +499,17 @@ systemd-analyze verify /etc/systemd/system/overseas-cache-recovery.service /etc/
     > "$ev/systemd-verify.txt" 2>&1
 echo 'PASS read-only preflight checksum rejection and sanitized Doctor output'
 
-node tests/qualification/renderer-acceptance.cjs synthetic "$ev/renderer-synthetic.json"
+(
+    # Make the socket deadline observable within a bounded CI fault window.
+    # Only the disposable fixture uses shortened keepalive settings.
+    dropin=/run/systemd/system/ws-fanout.service.d/renderer-qualification.conf
+    install -d -m 0755 "$(dirname "$dropin")"
+    trap 'rm -f -- "$dropin"; systemctl daemon-reload; systemctl restart ws-fanout.service' EXIT
+    printf '[Service]\nEnvironment=PING_INTERVAL=500ms IDLE_TIMEOUT=2s\n' > "$dropin"
+    systemctl daemon-reload
+    systemctl restart ws-fanout.service
+    node tests/qualification/renderer-acceptance.cjs synthetic "$ev/renderer-synthetic.json"
+)
 echo 'PASS Chromium simulated Renderer recovery; real Renderer and OBS/CEF require separate evidence'
 
 # Ignore unpublished lab inputs; scan only service journals and emitted logs.
