@@ -9,7 +9,7 @@
 
 The isolated release workflow starts a local fixture on the candidate's
 loopback, routes test namespaces through the installed Nginx, and injects
-upstream shutdown, relay restart, a bounded upstream outage, and client rejoin.
+upstream shutdown, relay restart, a bounded loopback packet rejection, and client rejoin.
 These jobs upload sanitized timing counters, evidence type and browser version.
 Slow-reader resource control is exercised by the protocol suite.
 

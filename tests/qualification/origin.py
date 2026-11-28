@@ -13,7 +13,6 @@ from websockets.datastructures import Headers
 
 active = {}
 count = 0
-epoch = time.time_ns() // 1000
 
 
 def http(_ws, request):
@@ -48,6 +47,7 @@ async def upstream(ws):
             await ws.send(i.to_bytes(4, "big") + b"qualification-frame")
             await asyncio.sleep(0.08)
         if token.startswith("lab-browser-"):
+            epoch = time.time_ns() // 1000
             sequence = 0
             while True:
                 sequence += 1

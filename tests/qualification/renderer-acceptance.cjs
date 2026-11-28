@@ -8,6 +8,7 @@ const { chromium } = require('../../web/node_modules/playwright-core');
 const relay = 'http://10.84.72.1:23333';
 const fixture = 'https://webcoder.atum.live/fixture-status';
 const endpoint = relay.replace(/^http/, 'ws') + '/ws';
+let phase = 'arguments';
 
 function syncUnit(operation, unit) {
   assert.ok(['restart', 'stop', 'start'].includes(operation));
@@ -83,14 +84,35 @@ async function visibleFrame(page, epoch = 0, count = 2) {
     document.querySelector('main').textContent.startsWith('Frame '), {epoch, count}, {timeout: 20000});
 }
 
-async function networkCount(request, wanted) {
+async function networkCount(wanted) {
   for (let attempt = 0; attempt < 30; attempt++) {
-    const response = await request.get(fixture, {timeout: 1500});
-    const result = await response.json();
+    const body = execFileSync('/usr/bin/curl', ['--noproxy', '*', '--fail', '--silent',
+      '--max-time', '2', '--max-filesize', '4096', fixture], {encoding: 'utf8', timeout: 2500});
+    const result = JSON.parse(body);
     if (result.active === wanted && result.connections === wanted) return;
+    if (attempt === 29 && Number.isSafeInteger(result.active) && Number.isSafeInteger(result.connections)) {
+      console.error('Synthetic upstream count did not settle:', result.active, result.connections);
+    }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('unexpected number of upstream connections');
+}
+
+async function interruptFixtureNetwork() {
+  const command = '/usr/sbin/iptables';
+  const active = [];
+  const apply = (operation, rule) => execFileSync(command, [operation, ...rule], {stdio: 'ignore', timeout: 3000});
+  try {
+    for (const [address, port] of [['-s','--sport'], ['-d','--dport']]) {
+      const rule = ['OUTPUT', '-o', 'lo', address, '93.184.215.254', '-p', 'tcp', port, '443',
+        '-m', 'comment', '--comment', 'renderer-qualification', '-j', 'REJECT', '--reject-with', 'tcp-reset'];
+      apply('-I', rule);
+      active.push(rule);
+    }
+    await new Promise(resolve => setTimeout(resolve, 950));
+  } finally {
+    for (const rule of active.reverse()) apply('-D', rule);
+  }
 }
 
 async function synthetic(browser, output, faults) {
@@ -98,6 +120,7 @@ async function synthetic(browser, output, faults) {
   const supported = ['upstream', 'fanout', 'network', 'rejoin'];
   const scenarios = faults ? faults.split(',') : supported;
   assert.ok(new Set(scenarios).size === scenarios.length && scenarios.every(name => supported.includes(name)));
+  phase = 'synthetic browser setup';
   const context = await browser.newContext();
   await context.route(relay + '/__renderer-fixture', route => route.fulfill({
     contentType: 'text/html', body: '<!doctype html><meta charset=utf-8><title>Synthetic Renderer</title><main>Waiting</main>',
@@ -115,11 +138,13 @@ async function synthetic(browser, output, faults) {
     await page.evaluate(simulate, {endpoint, token, ...config});
     return page;
   }));
+  phase = 'initial Chromium frames';
   await Promise.all(pages.map(page => visibleFrame(page)));
-  await networkCount(context.request, 3);
-  const initialEpoch = await pages[0].evaluate(() => window.fixtureProbe.messages[0].epoch);
+  phase = 'initial upstream sharing';
+  await networkCount(3);
   const results = [];
   for (const scenario of scenarios) {
+    phase = 'synthetic fault: ' + scenario;
     const before = await Promise.all(pages.map(page => page.evaluate(() => ({
       lastEpoch: window.fixtureProbe.messages.at(-1).epoch,
       at: performance.now(),
@@ -133,18 +158,16 @@ async function synthetic(browser, output, faults) {
       syncUnit('restart', 'ws-fanout.service');
       break;
     case 'network':
-      syncUnit('stop', 'qual-origin.service');
-      try { await new Promise(resolve => setTimeout(resolve, 750)); }
-      finally { syncUnit('start', 'qual-origin.service'); }
+      await interruptFixtureNetwork();
       break;
     case 'rejoin':
       await pages[0].evaluate(() => window.fixtureProbe.pause());
       await pages[0].waitForFunction(() => document.querySelector('main').textContent === 'Disconnected');
-      await networkCount(context.request, 3);
+      await networkCount(3);
       await pages[0].evaluate(() => window.fixtureProbe.resume());
       break;
     }
-    const newEpochRequired = scenario === 'upstream' || scenario === 'network';
+    const newEpochRequired = scenario !== 'rejoin';
     const durations = await Promise.all(pages.map(async (page, i) => {
       await page.waitForFunction(({at, epoch}) =>
         window.fixtureProbe.messages.some(row => row.ms >= at && row.epoch >= epoch) &&
@@ -152,12 +175,13 @@ async function synthetic(browser, output, faults) {
       {at: before[i].at + (scenario === 'rejoin' && i === 0 ? 20 : 0), epoch: before[i].lastEpoch + Number(newEpochRequired)}, {timeout: 20000});
       return Math.round(await page.evaluate(() => performance.now()) - before[i].at);
     }));
-    await networkCount(context.request, 3);
+    await networkCount(3);
     results.push({scenario, renderedMS: durations, verifiedMS: Math.round(performance.now() - start), upstreamConnections: 3});
   }
+  phase = 'synthetic channel and generation isolation';
   const clients = await Promise.all(pages.map(async (page, i) => {
     const check = await page.evaluate(() => ({messages: window.fixtureProbe.messages, events: window.fixtureProbe.events}));
-    let epoch = initialEpoch;
+    let epoch = 0;
     const first = check.messages[0];
     assert.ok(first && check.events.some(event => event.name === 'join_res' && event.ms <= first.ms));
     for (const frame of check.messages) {
@@ -317,15 +341,20 @@ async function main() {
   const [mode, output, option] = process.argv.slice(2);
   assert.ok(output && ((mode === 'synthetic' && process.argv.length <= 5) ||
     (mode === 'real' && option === '--authorized-real' && process.argv.length === 5)));
+  phase = 'launch Chromium';
   const browser = await chromium.launch({executablePath: process.env.QUAL_BROWSER_EXECUTABLE || undefined});
   try {
     if (mode === 'synthetic') await synthetic(browser, output, option);
-    else await real(browser, output);
+    else {
+      phase = 'authorized real observation';
+      await real(browser, output);
+    }
   } finally {
     await browser.close();
   }
 }
-main().catch(() => {
-  console.error('Renderer acceptance failed. Check the authorized fixture, Chromium, and requested scenario locally.');
+main().catch(error => {
+  const kind = ['Error', 'AssertionError', 'TimeoutError', 'TypeError', 'SyntaxError', 'ReferenceError'].includes(error?.name) ? error.name : 'Error';
+  console.error('Renderer acceptance failed during ' + phase + ' (' + kind + '). Inspect the isolated service state locally.');
   process.exitCode = 1;
 });

@@ -499,7 +499,7 @@ systemd-analyze verify /etc/systemd/system/overseas-cache-recovery.service /etc/
     > "$ev/systemd-verify.txt" 2>&1
 echo 'PASS read-only preflight checksum rejection and sanitized Doctor output'
 
-NODE_EXTRA_CA_CERTS="$tmp/tls/origin.crt" node tests/qualification/renderer-acceptance.cjs synthetic "$ev/renderer-synthetic.json"
+node tests/qualification/renderer-acceptance.cjs synthetic "$ev/renderer-synthetic.json"
 echo 'PASS Chromium simulated Renderer recovery; real Renderer and OBS/CEF require separate evidence'
 
 # Ignore unpublished lab inputs; scan only service journals and emitted logs.

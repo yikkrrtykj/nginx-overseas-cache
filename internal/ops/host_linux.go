@@ -147,9 +147,9 @@ func (r *Report) platform(ctx context.Context) {
 		if _, err := run(ctx, "dpkg", "--compare-versions", match[1], "ge", "1.19.3"); err != nil {
 			r.add("nginx-version", Fail, "Nginx 1.19.3 or newer is required", "Upgrade Nginx before deployment")
 		} else { r.add("nginx-version", Pass, "Nginx version meets the minimum", "") }
-		if strings.Contains(version, "--without-http_proxy_module") || strings.Contains(version, "--without-http-cache") || !strings.Contains(version, "--with-http_ssl_module") {
-			r.add("nginx-modules", Fail, "Nginx build lacks HTTP proxy, cache, or TLS support", "Install the supported Nginx distribution build")
-		} else { r.add("nginx-modules", Pass, "Nginx build flags provide HTTP proxy, cache, and TLS", "") }
+		if strings.Contains(version, "--without-http_proxy_module") || strings.Contains(version, "--without-http-cache") || !strings.Contains(version, "--with-http_ssl_module") || !strings.Contains(version, "--with-http_sub_module") {
+			r.add("nginx-modules", Fail, "Nginx build lacks HTTP proxy, cache, TLS, or response rewriting support", "Install the supported Nginx distribution build")
+		} else { r.add("nginx-modules", Pass, "Nginx build flags provide HTTP proxy, cache, TLS, and response rewriting", "") }
 	}
 	if _, err := run(ctx, "systemctl", "--no-pager", "show", "-p", "Version", "--value"); err != nil {
 		r.add("systemd", Fail, "The systemd manager is unavailable", "Run on a host booted with systemd")
