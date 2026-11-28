@@ -22,3 +22,14 @@ Admin runs under a dedicated account, serves embedded assets, authenticates sess
 | V1 Python admin and relay | Kept in source as comparison baselines. Previous deployment assets remain on the server during upgrade. |
 
 V2 defaults to 512 local sockets and 64 groups, 1 MiB decoded per message, 32 messages / 2 MiB per socket queue and 64 MiB total queued bytes. Read reservations use an independent pool of the same size. Per-group complete-state and acknowledgement buffers are limited by group count and message sizes. Linux systemd applies a further memory ceiling. Downstream compression is disabled by default; upstream advertises per-message deflate.
+
+## Operations and release provenance
+
+The Linux `overseas-ops` CLI inspects fixed host state and projects bounded
+local data into versioned reports. For the authenticated console the existing
+systemd Unix socket exposes a fixed diagnostics read with a narrow schema and
+a short cache. The root helper accepts no diagnostic input and acquires no
+mutation lock for the read. Migration, recovery and installation locks retain
+their existing ownership. The installed application directory carries
+`build.json` along with the binaries so application rollback snapshots also
+restore the reported version.

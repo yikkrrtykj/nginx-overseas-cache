@@ -1,0 +1,53 @@
+# Preflight, Doctor and troubleshooting
+
+Run the checks with the exact Linux package extracted alongside its archive and trusted
+`SHA256SUMS`. Use the platform binary in the package or the installed command at
+`/opt/overseas-cache-v2/bin/overseas-ops`.
+
+```sh
+./bin/overseas-ops preflight --archive ../nginx-overseas-cache-v2.0.0-rc.1-linux-amd64.tar.gz --checksums ../SHA256SUMS --json
+sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep --json
+sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --bundle ./doctor.json
+```
+
+Inspect the exit status even when using JSON. Zero means no check reported FAIL.
+One means a blocking check failed. Two means invalid invocation or output failure.
+WARN requests operator attention. UNKNOWN means the data was absent, outside the
+inspection budget, stale, or could not be verified. NOT_APPLICABLE denotes an
+inapplicable check or an optional probe with no authorized destination. Root locally
+can observe systemd PID identity, protected state and process statistics. Missing
+privilege remains visible through UNKNOWN. Prefer JSON for the complete counters,
+metadata and service results.
+
+| Check | Evidence and limits |
+|---|---|
+| Platform | Ubuntu 24.04 or 26.04, Linux amd64 or arm64. Verify Nginx build flags, systemd and required system commands. |
+| Package | SHA256 of the specified native archive matches the supplied manifest. Obtain the manifest and Artifact provenance independently of the host. |
+| Targets and disk | Protected root-owned directory roots, minimum 64 MiB free on each target. Size snapshots and caches for the actual deployment. |
+| V1/V2 | Versioned release provenance in `build.json`, local Renderer directive shape, known listener ports and observed owners. Older V2 packages without the manifest have UNKNOWN version in the report. |
+| Management | Known Admin environment assignments, explicit non-loopback ACL and TLS, and protected certificate/key file metadata. Confirm the effective site configuration when systemd overrides are present. Do not share key paths or certificate contents. |
+| Deployment journals | Observe pending install and config entries and the original snapshot. A pending transaction is a blocker. `--deep` compares sealed snapshot contents without exporting the archive. |
+| Recovery | Observe root-owned gate files and systemd Requires/After. A missing or degraded gate needs the installation/recovery runbook. |
+| Doctor | Fixed services, last systemd Result, PID/RSS/CPU time/FDs, release-vs-running binary identity, typed Fanout counters and freshness, cache volume. Cache byte measurement is bounded and requires `--deep`. |
+| Nginx and upstream | Passive mode performs no external network checks. In an authorized environment only, `--nginx-test` invokes `nginx -t -q` (Nginx can open logs or resolve configured names), and `--upstream-host allowed.example` performs bounded DNS and verified TLS to port 443. No HTTP request is issued. |
+
+The command does not install dependencies, alter settings or restart services.
+`--bundle` creates one 0600 JSON file exclusively at the operator-supplied path.
+It contains versioned typed state and fixed diagnostic messages. Passwords, tokens,
+cookies, keys, business frames, raw journal lines and upstream URLs are outside
+the schema. Provide only the bundle if support needs an attachment. Examine any
+manual journal or process output locally and redact it separately.
+
+## Responding to service failures
+
+1. Run Doctor locally before changing state. For a failed recovery service, inspect
+   the unit Result and preserve the journals and sealed snapshots.
+2. When a pending installation is observed, quiesce config operations and use the
+   verified package's `sudo bash scripts/install-admin.sh recover`. Confirm both
+   transaction records are absent, unit states are valid, and the active binaries
+   match the installed release before resuming site traffic.
+3. When there is a config-only pending record, use the same supported recovery
+   entry point. Check the Nginx config and that the expected settings apply.
+4. A version mismatch, invalid seal or repeated recovery failure needs the site
+   rollback decision. Record status and the protected snapshot location locally.
+   Follow the [deployment recovery lifecycle](DEPLOYMENT.md).

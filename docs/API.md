@@ -20,3 +20,14 @@ State-changing operations with CSRF require `X-CSRF-Token`. Nonces bind to a ses
 Status readers accept fanout snapshot `version: 1` and `version: 2`. V2 adds `state`, `reconnects`, `queueOverflows`, `slowDisconnects`, `goroutines` and group `upstreamReady`, `generation`, `connectedSeconds`, `queuedMessages`, `reconnects`. When `available` is false, counts have no live meaning and groups are empty. Both file age and generation timestamp must be current.
 
 Public renderer paths are managed by Nginx. Admin and Fanout expose `/metrics` and `/healthz` via their local management listeners. Only local peers can read Fanout metrics. Admin metrics require local or authenticated access. Metric names are stable under `overseas_fanout_` and `overseas_admin_`. Local delivery latency describes time from receiving a frame from the upstream socket to completing the downstream socket write. It excludes the overseas round trip.
+
+## `GET /api/v2/diagnostics`
+
+An authenticated local Admin read. The reply contains `diagnostics.schemaVersion`
+(currently 1), `generatedAt`, architecture, installed version and source when
+known, optional host uptime, fixed service state and running-on-disk identity,
+transaction/gate checks and optional cache filesystem totals. Unsupported,
+unavailable and stale states remain explicit. Requests take no parameters;
+unavailable protected data returns HTTP 503 or UNKNOWN at the affected field.
+This endpoint never returns raw unit output, credentials, arbitrary paths or
+business identifiers.

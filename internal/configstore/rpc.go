@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/ops"
 )
 
 type request struct {
@@ -116,4 +118,20 @@ func (c *Client) Apply(ctx context.Context, changes Changes) (Result, error) {
 }
 func (c *Client) Rollback(ctx context.Context, backup string) (Result, error) {
 	return c.do(ctx, http.MethodPost, "/rollback", request{Backup: backup})
+}
+
+func (c *Client) Diagnostics(ctx context.Context) (ops.ConsoleReport, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var out ops.ConsoleReport
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://config-helper/diagnostics", nil)
+	if err != nil { return out, err }
+	res, err := c.http.Do(req)
+	if err != nil { return out, err }
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK { return out, errors.New("diagnostics unavailable") }
+	if err := json.NewDecoder(io.LimitReader(res.Body, 24<<10)).Decode(&out); err != nil || out.Schema != 1 {
+		return ops.ConsoleReport{}, errors.New("invalid diagnostics response")
+	}
+	return out, nil
 }

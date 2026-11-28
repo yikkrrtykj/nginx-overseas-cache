@@ -17,3 +17,12 @@ Nginx authenticates the TLS peer with the system CA file and configured origin n
 Settings and backups are root-only. The Admin password is user-owned mode 0600 inside a 0700 state directory. The Linux unit does not run the web server as root. Cache bypass uses request credentials, query strings and ranges, and the upstream's response caching headers remain effective.
 
 The relay pins the Gorilla WebSocket fix for [GO-2026-6278](https://pkg.go.dev/vuln/GO-2026-6278). The Go dependency checksum is generated from the exact Git tree. CI resolves modules and scans the finalized dependency set.
+
+## Operations evidence
+
+See [Doctor export scope](OPERATIONS.md), [Renderer evidence boundaries](RENDERER-ACCEPTANCE.md)
+and [artifact verification](RELEASE.md). The authenticated diagnostics route
+uses the existing protected Unix socket and accepts no paths, commands or
+arguments. It returns fixed service names, result enums, numeric counters and
+release provenance. The CLI never exports raw logs or the private key.
+Owner-approved independent security qualification continues under Issue #9.

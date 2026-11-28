@@ -1,0 +1,238 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { createHash, randomUUID } = require('node:crypto');
+const { readFileSync, statSync, writeFileSync } = require('node:fs');
+const { chromium } = require('../../web/node_modules/playwright-core');
+
+const relay = 'http://10.84.72.1:23333';
+const fixture = 'https://webcoder.atum.live/fixture-status';
+const endpoint = relay.replace(/^http/, 'ws') + '/ws';
+
+function syncUnit(operation, unit) {
+  assert.ok(['restart', 'stop', 'start'].includes(operation));
+  assert.ok(['qual-origin.service', 'ws-fanout.service'].includes(unit));
+  execFileSync('/usr/bin/systemctl', [operation, unit], { stdio: 'ignore', timeout: 15000 });
+}
+
+function record(output, report) {
+  writeFileSync(output, JSON.stringify(report, null, 2) + '\n', {flag: 'wx', mode: 0o600});
+}
+
+function simulate({ endpoint, token, channel, mode }) {
+  const messages = [];
+  const events = [];
+  const view = document.querySelector('main');
+  let active = true;
+  let socket;
+  let acknowledged = false;
+  let lastProgress = performance.now();
+  let joinCurrent;
+  function connect() {
+    if (!active) return;
+    socket = new WebSocket(endpoint + '?token=' + token);
+    let trx;
+    joinCurrent = () => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      trx = crypto.randomUUID?.() ?? String(Math.random());
+      acknowledged = false;
+      lastProgress = performance.now();
+      events.push({name: 'join', ms: lastProgress});
+      socket.send(JSON.stringify({action: 'join', trxId: trx, data: {channelId: channel, rendererMode: mode}}));
+    };
+    socket.onopen = () => {
+      events.push({name: 'connect', ms: performance.now()});
+      joinCurrent();
+    };
+    socket.onmessage = event => {
+      if (typeof event.data !== 'string') return;
+      let frame;
+      try { frame = JSON.parse(event.data); } catch { return; }
+      if (frame.action === 'join_res' && frame.trxId === trx) {
+        acknowledged = true;
+        events.push({name: 'join_res', ms: performance.now()});
+      }
+      if (!acknowledged || !Number.isSafeInteger(frame.fixtureFrame)) return;
+      lastProgress = performance.now();
+      messages.push({epoch: frame.epoch, sequence: frame.fixtureFrame, channel: frame.channel, mode: frame.mode, ms: performance.now()});
+      if (messages.length > 2048) messages.shift();
+      view.textContent = 'Frame ' + frame.fixtureFrame;
+      view.dataset.epoch = String(frame.epoch);
+    };
+    socket.onclose = () => {
+      events.push({name: 'disconnect', ms: performance.now()});
+      view.textContent = 'Disconnected';
+      acknowledged = false;
+      setTimeout(connect, 120);
+    };
+  }
+  window.fixtureProbe = {
+    events, messages,
+    pause: () => { active = false; socket.close(); },
+    resume: () => { active = true; connect(); },
+  };
+  connect();
+  setInterval(() => {
+    if (active && performance.now() - lastProgress > 1600) joinCurrent?.();
+  }, 250);
+}
+
+async function visibleFrame(page, epoch = 0, count = 2) {
+  await page.waitForFunction(({epoch, count}) =>
+    window.fixtureProbe.messages.filter(row => row.epoch > epoch).length >= count &&
+    document.querySelector('main').textContent.startsWith('Frame '), {epoch, count}, {timeout: 20000});
+}
+
+async function networkCount(request, wanted) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const response = await request.get(fixture, {timeout: 1500});
+    const result = await response.json();
+    if (result.active === wanted && result.connections === wanted) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error('unexpected number of upstream connections');
+}
+
+async function synthetic(browser, output, faults) {
+  assert.ok(process.getuid?.() === 0 && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted');
+  const supported = ['upstream', 'fanout', 'network', 'rejoin'];
+  const scenarios = faults ? faults.split(',') : supported;
+  assert.ok(new Set(scenarios).size === scenarios.length && scenarios.every(name => supported.includes(name)));
+  const context = await browser.newContext();
+  await context.route(relay + '/__renderer-fixture', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><meta charset=utf-8><title>Synthetic Renderer</title><main>Waiting</main>',
+  }));
+  const token = 'lab-browser-' + randomUUID().replaceAll('-', '');
+  const configurations = [
+    {channel: 'qualification', mode: 'onair'},
+    {channel: 'qualification', mode: 'onair'},
+    {channel: 'qualification-alt', mode: 'onair'},
+    {channel: 'qualification', mode: 'preview'},
+  ];
+  const pages = await Promise.all(configurations.map(async config => {
+    const page = await context.newPage();
+    await page.goto(relay + '/__renderer-fixture');
+    await page.evaluate(simulate, {endpoint, token, ...config});
+    return page;
+  }));
+  await Promise.all(pages.map(page => visibleFrame(page)));
+  await networkCount(context.request, 3);
+  const initialEpoch = await pages[0].evaluate(() => window.fixtureProbe.messages[0].epoch);
+  const results = [];
+  for (const scenario of scenarios) {
+    const before = await Promise.all(pages.map(page => page.evaluate(() => ({
+      lastEpoch: window.fixtureProbe.messages.at(-1).epoch,
+      at: performance.now(),
+    }))));
+    const start = performance.now();
+    switch (scenario) {
+    case 'upstream':
+      syncUnit('restart', 'qual-origin.service');
+      break;
+    case 'fanout':
+      syncUnit('restart', 'ws-fanout.service');
+      break;
+    case 'network':
+      syncUnit('stop', 'qual-origin.service');
+      try { await new Promise(resolve => setTimeout(resolve, 750)); }
+      finally { syncUnit('start', 'qual-origin.service'); }
+      break;
+    case 'rejoin':
+      await pages[0].evaluate(() => window.fixtureProbe.pause());
+      await pages[0].waitForFunction(() => document.querySelector('main').textContent === 'Disconnected');
+      await networkCount(context.request, 3);
+      await pages[0].evaluate(() => window.fixtureProbe.resume());
+      break;
+    }
+    const newEpochRequired = scenario === 'upstream' || scenario === 'network';
+    const durations = await Promise.all(pages.map(async (page, i) => {
+      await page.waitForFunction(({at, epoch}) =>
+        window.fixtureProbe.messages.some(row => row.ms >= at && row.epoch >= epoch) &&
+        document.querySelector('main').textContent.startsWith('Frame '),
+      {at: before[i].at + (scenario === 'rejoin' && i === 0 ? 20 : 0), epoch: before[i].lastEpoch + Number(newEpochRequired)}, {timeout: 20000});
+      return Math.round(await page.evaluate(() => performance.now()) - before[i].at);
+    }));
+    await networkCount(context.request, 3);
+    results.push({scenario, renderedMS: durations, verifiedMS: Math.round(performance.now() - start), upstreamConnections: 3});
+  }
+  const clients = await Promise.all(pages.map(async (page, i) => {
+    const check = await page.evaluate(() => ({messages: window.fixtureProbe.messages, events: window.fixtureProbe.events}));
+    let epoch = initialEpoch;
+    const first = check.messages[0];
+    assert.ok(first && check.events.some(event => event.name === 'join_res' && event.ms <= first.ms));
+    for (const frame of check.messages) {
+      assert.equal(frame.channel, configurations[i].channel);
+      assert.equal(frame.mode, configurations[i].mode);
+      assert.ok(frame.epoch >= epoch, 'previous upstream generation resumed after newer data');
+      epoch = frame.epoch;
+    }
+    return {connects: check.events.filter(e => e.name === 'connect').length,
+      disconnects: check.events.filter(e => e.name === 'disconnect').length,
+      acknowledgements: check.events.filter(e => e.name === 'join_res').length,
+      firstFrameMS: Math.round(first.ms - check.events[0].ms)};
+  }));
+  await context.close();
+  record(output, {schemaVersion: 1, evidence: 'SIMULATED_RENDERER_CHROMIUM', engine: browser.version(),
+    upstreamConnections: 3, clients, results, slowClientEvidence: 'separate protocol fixture'});
+}
+
+async function real(browser, output) {
+  const href = new URL(process.env.RENDERER_TEST_URL);
+  const selector = process.env.RENDERER_TEST_SURFACE;
+  const stateFile = process.env.RENDERER_TEST_STORAGE_STATE;
+  assert.ok(href.protocol === 'https:' && !href.username && !href.password && selector);
+  let storageState;
+  if (stateFile) {
+    const info = statSync(stateFile);
+    assert.ok(info.isFile() && (info.mode & 0o077) === 0 && info.size <= 4 * 1024 * 1024);
+    storageState = JSON.parse(readFileSync(stateFile, 'utf8'));
+  }
+  const context = await browser.newContext({ storageState, acceptDownloads: false, permissions: [] });
+  const page = await context.newPage();
+  const start = performance.now();
+  const events = {};
+  function mark(key) { events[key] ??= Math.round(performance.now() - start); }
+  page.on('websocket', ws => {
+    mark('websocketObserved');
+    ws.on('close', () => mark('disconnect'));
+    for (const [stream, allowed] of [['framesent','join'], ['framereceived','join_res']]) {
+      ws.on(stream, event => {
+        if (typeof event.payload !== 'string' || event.payload.length > 16384) return;
+        try { if (JSON.parse(event.payload).action === allowed) mark(allowed); } catch { /* binary or non-JSON */ }
+      });
+    }
+  });
+  await page.goto(href.toString(), {waitUntil: 'domcontentloaded', timeout: 30000});
+  const surface = page.locator(selector);
+  await surface.waitFor({state: 'visible', timeout: 20000});
+  mark('surfaceVisible');
+  async function fingerprint() {
+    const buffer = await surface.screenshot({timeout: 2500, animations: 'disabled'});
+    return createHash('sha256').update(buffer).digest('hex');
+  }
+  const first = await fingerprint();
+  for (let i = 0; i < 15; i++) {
+    await new Promise(resolve => setTimeout(resolve, 450));
+    if (await fingerprint() !== first) { mark('surfaceChanged'); break; }
+  }
+  await context.close();
+  record(output, {schemaVersion: 1, evidence: 'AUTHORIZED_REAL_RENDERER_OBSERVATION', engine: browser.version(),
+    events, recoveryAcceptance: 'requires authorized fault window and operator verification'});
+}
+
+async function main() {
+  const [mode, output, option] = process.argv.slice(2);
+  assert.ok(output && ((mode === 'synthetic' && process.argv.length <= 5) ||
+    (mode === 'real' && option === '--authorized-real' && process.argv.length === 5)));
+  const browser = await chromium.launch({executablePath: process.env.QUAL_BROWSER_EXECUTABLE || undefined});
+  try {
+    if (mode === 'synthetic') await synthetic(browser, output, option);
+    else await real(browser, output);
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(() => {
+  console.error('Renderer acceptance failed. Check the authorized fixture, Chromium, and requested scenario locally.');
+  process.exitCode = 1;
+});

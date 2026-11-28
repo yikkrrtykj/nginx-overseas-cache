@@ -1,4 +1,4 @@
-import { request, type Group, type State, type Status, type Traffic } from './api.js';
+import { request, type Diagnostics, type Group, type State, type Status, type Traffic } from './api.js';
 import { button, description, dialog, element, message, node, state, write } from './components.js';
 import { initializeConfiguration } from './configuration.js';
 
@@ -133,21 +133,49 @@ function renderTrend(points: Traffic['points']): void {
     return column;
   }));
 }
+function renderDiagnostics(data?: Diagnostics): void {
+  const age = Date.now() - new Date(data?.generatedAt ?? '').getTime();
+  const fresh = data?.schemaVersion === 1 && age >= -2000 && age <= 20000;
+  const empty = data ? 'STALE' : 'UNAVAILABLE';
+  const current = fresh ? data : undefined;
+  const check = (id: string): string => current?.checks.find(item => item.id === id)?.state ?? (current ? 'UNKNOWN' : empty);
+  const build = current?.installedVersion;
+  const commit = current?.installedCommit?.slice(0, 12);
+  write('diag-build', build ? [build, commit].filter(Boolean).join(' · ') : current ? 'UNKNOWN' : empty);
+  write('diag-host', current ? current.architecture + ' / ' + durationLabel(current.uptimeSeconds) : empty);
+  write('diag-gate', check('recovery-gate'));
+  write('diag-pending', check('pending-install') + ' / ' + check('pending-config'));
+  write('diag-snapshot', check('original-snapshot'));
+  const volume = current?.cacheVolume;
+  write('diag-cache', volume ? byteLabel(volume.filesystemAvailableBytes) + ' / ' + byteLabel(volume.filesystemBytes) : current ? 'UNKNOWN' : empty);
+  write('diag-time', current ? timeLabel(current.generatedAt) : empty);
+  const labels: Record<string, string> = {
+    nginx: 'Nginx', fanout: 'Fanout', admin: 'Admin', 'config-helper': 'Config Helper',
+    'config-socket': 'Config Socket', recovery: 'Recovery Service',
+  };
+  const services = current?.services ?? [];
+  element('diag-services', HTMLElement).replaceChildren(...services.map(item => description(
+    labels[item.id] ?? 'Service',
+    item.active + (item.runningMatchesDisk === false ? ' · 运行版本不一致' : item.result && item.result !== 'success' && item.result !== 'unknown' ? ' · ' + item.result : ''),
+  )));
+}
 async function poll(): Promise<void> {
   if (updating) return;
   updating = true;
   const refresh = button('refresh');
   refresh.disabled = true;
   try {
-    const [status, traffic] = await Promise.allSettled([
+    const [status, traffic, system] = await Promise.allSettled([
       request<{ status: Status }>('status', undefined, AbortSignal.timeout(5000)),
       request<{ traffic: Traffic }>('traffic', undefined, AbortSignal.timeout(5000)),
+      request<{ diagnostics: Diagnostics }>('diagnostics', undefined, AbortSignal.timeout(4000)),
     ]);
     write('diag-admin', status.status === 'fulfilled' ? '正常' : '请求异常');
     if (status.status === 'fulfilled') renderStatus(status.value.status);
     else renderStatus(undefined, message(status.reason));
     if (traffic.status === 'fulfilled') renderTraffic(traffic.value.traffic);
     else renderTraffic(undefined, message(traffic.reason));
+    renderDiagnostics(system.status === 'fulfilled' ? system.value.diagnostics : undefined);
   } finally {
     updating = false;
     refresh.disabled = false;

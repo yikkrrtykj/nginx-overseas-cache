@@ -1,3 +1,15 @@
+export interface Diagnostics {
+  schemaVersion: number;
+  generatedAt: string;
+  architecture: string;
+  installedVersion?: string;
+  installedCommit?: string;
+  uptimeSeconds?: number;
+  services: { id: string; state: string; active: string; result?: string; runningMatchesDisk?: boolean }[];
+  checks: { id: string; state: string }[];
+  cacheVolume?: { filesystemBytes: number; filesystemAvailableBytes: number };
+}
+
 export type State = 'loading' | 'healthy' | 'degraded' | 'unknown' | 'empty' | 'unconfigured' | 'stale' | 'unavailable' | 'error';
 
 export interface RendererConfig {
