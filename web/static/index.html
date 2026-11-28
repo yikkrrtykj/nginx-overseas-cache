@@ -45,9 +45,9 @@
       </section>
       <div class="split">
         <section id="traffic" class="panel" aria-labelledby="traffic-title">
-          <div class="section-head"><div><h2 id="traffic-title">缓存与流量</h2><p>Nginx 访问日志 · 最新日志样本</p></div><span class="status" id="traffic-state" data-tone="loading">读取中</span></div>
+          <div class="section-head"><div><h2 id="traffic-title">缓存与流量</h2><p id="traffic-window">Nginx 访问日志</p></div><span class="status" id="traffic-state" data-tone="loading">读取中</span></div>
           <div class="compact-metrics">
-            <div><span>命中率</span><strong id="hit-rate">—</strong></div><div><span>响应量</span><strong id="response-bytes">—</strong></div><div><span>上游请求</span><strong id="origin-requests">—</strong></div>
+            <div><span>样本请求</span><strong id="traffic-requests">—</strong></div><div><span>命中率</span><strong id="hit-rate">—</strong></div><div><span>响应量</span><strong id="response-bytes">—</strong></div><div><span>上游请求</span><strong id="origin-requests">—</strong></div>
           </div>
           <div class="chart" id="upstream-trend" role="group" aria-label="上游请求趋势，最近约三十分钟，每格五分钟" hidden></div>
           <div id="cache-counts" class="data-list"><p class="empty">正在读取访问日志…</p></div>

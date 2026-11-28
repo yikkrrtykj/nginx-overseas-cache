@@ -28,6 +28,9 @@ gh workflow run release-preparation.yml --ref <approved-ref> -f version=v2.0.0 -
 git log -1 --format='%H %T' "$sha"
 ```
 
+Run local preparation from a trusted Git checkout, with trusted Git metadata,
+verified module locks and the documented toolchain.
+
 Before promotion, record the Actions run, artifact ID and digest, pair of tarball
 SHA256 values, version, commit and tree. Each archive contains `build.json`,
 `sbom.cdx.json`, licenses, installer, binaries, and runbooks. Verify both candidate

@@ -219,9 +219,28 @@ async function real(browser, output) {
     storageState: storageState(process.env.RENDERER_TEST_STORAGE_STATE),
     acceptDownloads: false, permissions: [], serviceWorkers: 'block',
   });
-  await context.route('**/*', route => {
+  await context.route('**/*', async route => {
     const next = new URL(route.request().url());
-    return allowed.has(next.origin) ? route.continue() : route.abort('blockedbyclient');
+    if (!allowed.has(next.origin)) {
+      await route.abort('blockedbyclient');
+      return;
+    }
+    // Chromium automatically follows redirects after route.continue().
+    // Fetch exactly one hop and reject redirects before the browser sees them.
+    const response = await route.fetch({maxRedirects: 0, timeout: 15000}).catch(() => null);
+    if (!response) {
+      await route.abort('failed');
+      return;
+    }
+    try {
+      if (response.status() >= 300 && response.status() <= 399 && response.headers().location) {
+        await route.abort('blockedbyclient');
+      } else {
+        await route.fulfill({response});
+      }
+    } finally {
+      await response.dispose();
+    }
   });
   await context.routeWebSocket(/.*/, route => {
     if (allowedSocket(route.url())) route.connectToServer();

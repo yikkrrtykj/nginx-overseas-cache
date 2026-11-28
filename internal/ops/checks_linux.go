@@ -256,14 +256,18 @@ func (r *Report) gate(ctx context.Context) {
 		return
 	}
 	v, err := run(ctx, "systemctl", "show", "--no-pager", "-p", "LoadState", "-p", "FragmentPath", "-p", "Type",
-		"-p", "ExecStart", "-p", "NeedDaemonReload", "overseas-cache-recovery.service")
+		"-p", "ExecStart", "-p", "NeedDaemonReload", "-p", "DropInPaths", "-p", "ExecCondition", "overseas-cache-recovery.service")
 	if err != nil {
 		r.add("recovery-gate", Unknown, "Systemd could not provide the loaded recovery service", "Check the loaded recovery gate locally")
 		return
 	}
-	loaded := assignments(v, "LoadState", "FragmentPath", "Type", "ExecStart", "NeedDaemonReload")
+	loaded := assignments(v, "LoadState", "FragmentPath", "Type", "ExecStart", "NeedDaemonReload", "DropInPaths", "ExecCondition")
+	if loaded["DropInPaths"] != "" || loaded["ExecCondition"] != "" {
+		r.add("recovery-gate", Unknown, "The recovery unit has overrides outside the package contract", "Review effective startup conditions before deployment")
+		return
+	}
 	if loaded["LoadState"] != "loaded" || loaded["FragmentPath"] != unit || loaded["Type"] != "oneshot" ||
-		loaded["NeedDaemonReload"] != "no" || !strings.Contains(loaded["ExecStart"], "argv[]="+script+" recover-before-start ;") {
+		loaded["NeedDaemonReload"] != "no" || strings.Count(loaded["ExecStart"], "argv[]=") != 1 || !strings.Contains(loaded["ExecStart"], "argv[]="+script+" recover-before-start ;") {
 		fail()
 		return
 	}

@@ -31,3 +31,7 @@ unavailable and stale states remain explicit. Requests take no parameters (HTTP 
 unavailable protected data returns HTTP 503 or UNKNOWN at the affected field.
 This endpoint never returns raw unit output, credentials, arbitrary paths or
 business identifiers.
+
+Traffic sample totals (requests, response bytes and cache statuses) cover
+`windowFrom` to `windowThrough`. `sampleBounded` flags log tail truncation.
+The request trend uses six five-minute buckets over the same window.

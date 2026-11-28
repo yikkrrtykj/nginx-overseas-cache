@@ -161,6 +161,24 @@ func TestTrafficOnlyUsesFixedFields(t *testing.T) {
 	}
 }
 
+func TestTrafficWindowRejectsOldAndFutureTotals(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "traffic.log")
+	now := time.Date(2026, 11, 28, 14, 22, 0, 0, time.UTC)
+	var lines string
+	for _, ts := range []time.Time{now.Add(-time.Hour), now.Add(time.Minute), now.Add(-time.Second)} {
+		lines += fmt.Sprintf("{\"time\":%q,\"status\":200,\"bytes\":400,\"cache\":\"HIT\"}\n", ts.Format(time.RFC3339))
+	}
+	if err := os.WriteFile(file, []byte(lines), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := ReadTraffic(file, now)
+	if got.State != "healthy" || got.Entries != 1 || got.ResponseBytes != 400 || got.Counts["HIT"] != 1 ||
+		!got.ObservedAt.Equal(now.Add(-time.Second)) || !got.WindowFrom.Equal(now.Truncate(5*time.Minute).Add(-25*time.Minute)) ||
+		!got.WindowThrough.Equal(now) || got.Points[5].Entries != 1 {
+		t.Fatalf("unexpected traffic window: %+v", got)
+	}
+}
+
 func TestBrowserFixture(t *testing.T) {
 	address := os.Getenv("OVERSEAS_BROWSER_LISTEN")
 	if address == "" {

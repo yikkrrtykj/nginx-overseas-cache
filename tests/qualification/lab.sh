@@ -80,7 +80,7 @@ cleanup() {
         done
         if [[ $status == 0 ]]; then
             for file in "$ev"/*.json "$ev"/*.csv "$ev"/*.png "$ev"/{head,tree,archive-checksums,build-version,licenses,systemd-verify}.txt; do
-                [[ ! -f $file ]] || cp -- "$file" "$public/"
+                [[ ! -f $file ]] || install -m 0644 -- "$file" "$public/"
             done
         fi
     fi

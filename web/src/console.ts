@@ -97,6 +97,12 @@ function renderTraffic(data: Traffic | undefined, reason = ''): void {
   state(element('traffic-state', HTMLElement), tone);
   write('diag-nginx', data?.nginxState === 'unavailable' ? '本机探测不可用' : current ? (data?.errors ? data.errors + ' 条 5xx' : '访问日志有近期样本') : '无近期证据');
   const counts = data?.counts ?? {};
+  const from = data?.windowFrom;
+  const through = data?.windowThrough;
+  write('traffic-window', from && through
+    ? 'Nginx 访问日志 · ' + timeLabel(from) + ' – ' + timeLabel(through) + (data?.sampleBounded ? ' · 有限样本' : '')
+    : 'Nginx 访问日志 · 采样区间未知');
+  write('traffic-requests', current ? data?.entries : undefined);
   const denominator = cacheKeys.filter(key => key !== 'BYPASS').reduce((n, key) => n + (counts[key] ?? 0), 0);
   write('hit-rate', current && denominator ? (((counts.HIT ?? 0) / denominator) * 100).toFixed(1) + '%' : undefined);
   write('response-bytes', current && data ? byteLabel(data.responseBytes) : undefined);

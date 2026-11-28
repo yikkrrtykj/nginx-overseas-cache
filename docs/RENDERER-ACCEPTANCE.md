@@ -18,8 +18,9 @@ surface selector, fault operator, maximum recovery time, fixture update pattern,
 and CEF/OBS target. Run Chromium with the Renderer URL entered through the
 local environment. Use a protected Playwright storage state file if the approved
 site requires pre-authentication. Keep credentials out of shell history, CI,
-screenshots and the repository. The command writes only event timings and fixed
-labels. A surface change alone is observation, and the operator confirms that the
+screenshots and the repository. Use the final HTTPS endpoint and approved exact origins. The observer rejects
+HTTP redirects and out-of-scope WebSockets. The command writes only event timings
+and fixed labels. A surface change alone is observation, and the operator confirms that the
 correct live content returned after the fault.
 
 ```sh

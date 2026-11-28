@@ -6,7 +6,7 @@ cd "$repo"
 version=${1:-$(git rev-parse --short=12 HEAD)}
 [[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]] || exit 2
 export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
-export GOTOOLCHAIN=local GOWORK=off GOENV=off
+export GOTOOLCHAIN=local GOWORK=off GOENV=off GIT_NO_REPLACE_OBJECTS=1
 unset GOFLAGS NODE_OPTIONS
 commit=$(git rev-parse HEAD)
 tree=$(git rev-parse 'HEAD^{tree}')

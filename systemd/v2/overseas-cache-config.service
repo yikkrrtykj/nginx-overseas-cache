@@ -7,6 +7,7 @@ After=nginx.service overseas-cache-config.socket
 Type=simple
 User=root
 Group=root
+SupplementaryGroups=overseas-admin
 ExecStart=/opt/overseas-cache-v2/bin/config-helper
 UMask=0077
 TimeoutStopSec=80

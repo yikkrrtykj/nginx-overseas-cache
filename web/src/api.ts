@@ -56,6 +56,9 @@ export interface Traffic {
   points?: { time: string; entries: number; upstreamRequests: number }[];
   state: State;
   observedAt?: string;
+  windowFrom?: string;
+  windowThrough?: string;
+  sampleBounded?: boolean;
   entries: number;
   errors: number;
   responseBytes: number;

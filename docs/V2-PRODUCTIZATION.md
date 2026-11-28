@@ -24,7 +24,7 @@ productization Draft PR.
 | Renderer harness (F3) | Implemented; site required | Synthetic protocol and Chromium fixture run separately. Real Renderer #4 and OBS/CEF require approved test resources. |
 | Upgrade discovery | Deliberately deferred | Compare the installed manifest with verified release preparation evidence. No background updates or remote lookup. |
 | Overview and Connections (F5) | Implemented | Existing strict TypeScript Graphite view, queue, client/ack and reconnect telemetry, installed and runtime diagnostic state. |
-| Cache & Traffic (F5) | Implemented; partial byte attribution | HIT/MISS/BYPASS/STALE, observed response bytes, upstream request samples and actual filesystem capacity. Wire bytes and remote network usage remain unavailable in the current log schema. |
+| Cache & Traffic (F5) | Implemented; partial byte attribution | HIT/MISS/BYPASS/STALE, observed response bytes, timestamped request sample window and actual filesystem capacity. Wire bytes and remote network usage remain unavailable in the current log schema. |
 | Local builds, main verification, recovery dispatch | Implemented in productization | Exact source and reproducible packages. Recovery runs can be dispatched when the workflow lands. |
 | Release preparation (F6) | Implemented; authorization required for publication | Dual native validation, tarball SHA256, CycloneDX, licenses, source manifest and notes. Formal Release requires separate authorization. |
 | Maintenance documentation and Issue acceptance (F7) | Implemented; site required | [Operations](OPERATIONS.md), [Renderer](RENDERER-ACCEPTANCE.md), [release](RELEASE.md), [site checklist](PREPRODUCTION-SITE-CHECKLIST.md). #2 remains open through remaining site checks. |
