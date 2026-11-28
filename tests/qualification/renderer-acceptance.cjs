@@ -64,7 +64,7 @@ function simulate({ endpoint, token, channel, mode }) {
       events.push({name: 'disconnect', ms: performance.now()});
       view.textContent = 'Disconnected';
       acknowledged = false;
-      setTimeout(connect, 120);
+      if (active) setTimeout(connect, 120);
     };
   }
   window.fixtureProbe = {
@@ -201,7 +201,8 @@ async function synthetic(browser, output, faults) {
     return {connects: check.events.filter(e => e.name === 'connect').length,
       disconnects: check.events.filter(e => e.name === 'disconnect').length,
       acknowledgements: check.events.filter(e => e.name === 'join_res').length,
-      firstFrameMS: Math.round(first.ms - check.events[0].ms)};
+      firstFrameMS: Math.round(first.ms - check.events[0].ms),
+      events: check.events.slice(0, 128).map(event => ({event: event.name, ms: Math.round(event.ms)}))};
   }));
   await context.close();
   record(output, {schemaVersion: 1, evidence: 'SIMULATED_RENDERER_CHROMIUM', engine: browser.version(),
