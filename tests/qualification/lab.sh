@@ -90,9 +90,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Failure near lab.sh:$LINENO"' ERR
 mkdir -p "$tmp/v1" "$tmp/tls"
-v1=0e2bb77bdacc4e1f825858a0d59e2070828dd1b7
-[[ $(git rev-parse "$v1^{tree}") == 089ed68213a1ce96e18d7dacbe4624a278395326 ]]
-git archive "$v1" | tar -x -C "$tmp/v1"
+bash tests/qualification/build-baselines.sh archive-v1 | tar -x -C "$tmp/v1"
 
 # Each path has its own VLAN-tagged point-to-point L2 link, with no gateway out
 # of the namespaces. The underlay interfaces have no addresses.
@@ -447,25 +445,31 @@ umount "$history"
 grep -q 'No space left on device' "$ev/fault-enospc.log"
 healthy
 echo 'PASS ENOSPC in installer staging did not alter confirmed runtime'
-# Exercise migration from the original main V2 release on this same arm64 VM.
-installer rollback
-systemctl show -p ExecStart overseas-cache-admin | grep -Fq nginx-overseas-cache-admin/server.py
-mkdir "$tmp/original-package"
-tar --strip-components=1 -xzf "$root/original-dist/nginx-overseas-cache-8eaeb2aa8d8b-linux-$arch.tar.gz" -C "$tmp/original-package"
-bash "$tmp/original-package/scripts/install-admin.sh"
-healthy
-for binary in overseas-admin ws-fanout config-helper; do
-    [[ $(/opt/overseas-cache-v2/bin/"$binary" --version 2>&1) == 8eaeb2aa8d8b ]]
+# Exercise each historical V2 upgrade independently from the retained V1 snapshot.
+for baseline in original rc1; do
+    read -r key baseline_commit baseline_tree baseline_version < <(awk -v key="$baseline" '$1==key' tests/qualification/baselines.tsv)
+    [[ $key == "$baseline" && $(git rev-parse --verify "$baseline_commit^{tree}") == "$baseline_tree" ]]
+    baseline_dist=$root/$baseline-dist
+    (cd "$baseline_dist"; sha256sum --check --strict SHA256SUMS)
+    installer rollback
+    systemctl show -p ExecStart overseas-cache-admin | grep -F nginx-overseas-cache-admin/server.py >/dev/null
+    installed_fixture=$tmp/$baseline-package
+    mkdir "$installed_fixture"
+    tar --strip-components=1 -xzf "$baseline_dist/nginx-overseas-cache-$baseline_version-linux-$arch.tar.gz" -C "$installed_fixture"
+    bash "$installed_fixture/scripts/install-admin.sh"
+    healthy
+    for binary in overseas-admin ws-fanout config-helper; do
+        [[ $(/opt/overseas-cache-v2/bin/"$binary" --version 2>&1) == "$baseline_version" ]]
+    done
+    "$py" tests/qualification/probe.py verify
+    installer
+    healthy
+    for binary in overseas-admin ws-fanout config-helper overseas-ops; do
+        [[ $(/opt/overseas-cache-v2/bin/"$binary" --version 2>&1) == "$version" ]]
+    done
+    "$py" tests/qualification/probe.py verify
+    printf 'PASS %s (%s) to candidate %s with retained state and shared WebSocket frames\n' "$baseline" "$baseline_commit" "$version"
 done
-"$py" tests/qualification/probe.py verify
-installer
-healthy
-for binary in overseas-admin ws-fanout config-helper; do
-    [[ $(/opt/overseas-cache-v2/bin/"$binary" --version 2>&1) == "$version" ]]
-    /opt/overseas-cache-v2/bin/"$binary" --version
-done
-"$py" tests/qualification/probe.py verify
-echo 'PASS original main V2 to exact PR candidate, with installed binary checks and shared WebSocket frames'
 
 QUAL_TOKEN="$test_token" browser maintenance http://127.0.0.1:23000
 

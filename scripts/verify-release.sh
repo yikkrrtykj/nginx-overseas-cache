@@ -10,6 +10,7 @@ name=nginx-overseas-cache-$release-linux-$arch
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 (cd dist; sha256sum --check --strict SHA256SUMS)
+python3 scripts/verify-package.py "dist/$name.tar.gz" "$name"
 tar --extract --gzip --file "dist/$name.tar.gz" --directory "$tmp" --no-same-owner --no-same-permissions
 p=$tmp/$name
 jq -e --arg v "$release" --arg c "$commit" --arg t "$tree" --arg a "$arch" \

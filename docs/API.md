@@ -1,5 +1,7 @@
 # Management HTTP API
 
+These routes are served by the current Go Admin. Legacy paths and snapshot formats remain compatibility interfaces for existing installations and clients.
+
 Content type is JSON. The API accepts the paths below under both `/api/` and `/api/v2/`. Host and socket-peer address are validated before authentication. POST requires an Origin equal to the request origin, including scheme and port. All requests and responses use same-origin credentials and no-store semantics. The status `ok` flag identifies business success.
 
 | Method | Path suffix | Auth | Request and result |

@@ -32,3 +32,4 @@ fanout-v2.env
 /web/static/assets/*.js
 /dist/
 /artifacts/
+/rc1-dist/

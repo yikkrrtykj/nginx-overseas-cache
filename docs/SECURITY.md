@@ -26,3 +26,9 @@ reads a root-published snapshot from a fixed runtime directory. It accepts no
 paths, commands or arguments and cannot activate the Config Helper. It returns fixed service names, result enums, numeric counters and
 release provenance. The CLI never exports raw logs or the private key.
 Owner-approved independent security qualification continues under Issue #9.
+
+V2 archives enforce the versioned file allowlist before native extraction.
+Signed-off checksum and source evidence still establish archive provenance.
+Historical packages are built from verified Git objects in detached worktrees
+on disposable runners. Historical Python dependencies are scoped to the
+fixture environment and approved V1 rollback hosts.

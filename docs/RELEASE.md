@@ -2,6 +2,12 @@
 
 ## Changes since the PR #8 site candidate
 
+The rc.2 candidate ships only the supported Go runtime, Nginx configuration and
+current management assets. Package assembly selects exact files and verification
+rejects extra entries, missing entries, duplicates and non-regular files. The
+older runtimes remain available from their pinned Git objects for testing and
+migration qualification.
+
 - Adds the Linux `overseas-ops` binary with deployment Preflight and Doctor.
 - Adds authenticated console diagnostics for installed and running state, cache
   capacity, pending transactions and Recovery Gate.
@@ -16,8 +22,9 @@ and the [site acceptance checklist](PREPRODUCTION-SITE-CHECKLIST.md).
 ## Prepare assets
 
 The Linux release preparation workflow builds and validates a pair of artifacts
-on a pull request with the label `v2.0.0-rc.1`. After the workflow lands on the
-default branch, invoke it with the exact source ref, expected full Tree SHA, and
+on a pull request, using `v2.0.0-rc.2` as the default package version in the
+retirement branch. For a manual run select the approved source ref and pass the
+expected full Tree SHA and
 `v2.0.0-rc.N` or `v2.0.0`. The workflow has read-only GitHub contents permissions
 and publishes run Artifacts.
 
@@ -40,13 +47,20 @@ The publishing authorization and the site change authorization are separate.
 
 ## Rebuilding historical fixtures
 
-`tests/qualification/build-baselines.sh` verifies full commit and tree IDs for
-V1, the original V2 from PR #3, and the intermediate V2 release from PR #8.
-Use full Git history and the current CI-pinned toolchains, Go 1.27.4 and Node 24.
-It invokes the original V2 packages' own build scripts from detached worktrees,
-and the V1 lifecycle fixture uses `git archive` at the verified V1 revision.
-The run builds a fresh Artifacts set and checks package hashes in the same run.
-Historical evidence from the original Actions artifacts still identifies the
-original binary bytes. The reconstituted regression packages are bound to the
-same exact source revisions. An expired Actions Artifact is not needed to run
-the suite.
+Use a full clone and the CI-pinned Go 1.27.4, Node 24 and Python 3.12+ toolchains.
+The [historical manifest](../tests/qualification/baselines.tsv) pins each source
+commit, tree and package version. No download of an old Actions Artifact is
+required.
+
+| Command | Output |
+|---|---|
+| `bash tests/qualification/build-baselines.sh archive-v1 > v1.tar` | The fixed V1 Git archive with its original tests |
+| `bash tests/qualification/build-baselines.sh original` | Source-bound builds in `original-dist/` |
+| `bash tests/qualification/build-baselines.sh prior` | Source-bound builds in `prior-dist/` |
+| `bash tests/qualification/build-baselines.sh rc1` | Merged-main rc.1 in `rc1-dist/`, with build parameters and hashes |
+
+Historical V2 builds use detached worktrees and the corresponding commit's
+original release builder. Archive `BASELINE.txt` and `SHA256SUMS` with any
+downloaded historical package to preserve its provenance beyond the Actions
+retention period. The reviewed PR #10 head archive and the archived main merge
+are distinct builds even though their source trees match.

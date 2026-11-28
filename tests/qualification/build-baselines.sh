@@ -1,37 +1,50 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-repo=$(git rev-parse --show-toplevel)
-scratch=$(mktemp -d)
+export GIT_NO_REPLACE_OBJECTS=1
+repo=$(cd -- "$(dirname -- "$0")/../.." && git rev-parse --show-toplevel)
 
-read -r v1 v1tree <<<'0e2bb77bdacc4e1f825858a0d59e2070828dd1b7 089ed68213a1ce96e18d7dacbe4624a278395326'
-read -r original original_tree <<<'8eaeb2aa8d8b6552fc5abe7aaf04581678814a88 23e87b4542caf050dfd2fe4dc64049485983bf89'
-read -r prior prior_tree <<<'63a39bfe5a920553633defc834f91af422f0d0dd eaf78949174a37df34cce13d5e5f9bb497b5ab8c'
+read_baseline() {
+    local name=$1 key
+    read -r key commit tree version < <(awk -v key="$name" '$1==key' "$repo/tests/qualification/baselines.tsv")
+    [[ $key == "$name" && $commit =~ ^[0-9a-f]{40}$ && $tree =~ ^[0-9a-f]{40}$ ]]
+    [[ $(git -C "$repo" rev-parse --verify "$commit^{tree}") == "$tree" ]]
+}
+
+if [[ ${1:-} == archive-v1 ]]; then
+    read_baseline v1
+    exec git -C "$repo" archive "$commit"
+fi
+
+scratch=$(mktemp -d)
 cleanup() {
-    for name in original prior; do git -C "$repo" worktree remove --force "$scratch/$name" 2>/dev/null || true; done
-    rmdir "$scratch" 2>/dev/null || true
+    for name in original prior rc1; do
+        if [[ -d $scratch/$name ]]; then git -C "$repo" worktree remove --force "$scratch/$name"; fi
+    done
+    rmdir "$scratch"
 }
 trap cleanup EXIT
-[[ $(git rev-parse "$v1^{tree}") == "$v1tree" ]]
 
 build() {
-    local name=$1 commit=$2 tree=$3
-    [[ $(git rev-parse "$commit^{tree}") == "$tree" ]]
-    git worktree add --detach "$scratch/$name" "$commit"
+    local name=$1 commit tree version
+    read_baseline "$name"
+    git -C "$repo" worktree add --detach "$scratch/$name" "$commit"
     (
         cd "$scratch/$name"
         [[ $(git rev-parse HEAD) == "$commit" ]]
-        bash scripts/build-release.sh
+        bash scripts/build-release.sh "$version"
         cd dist
         sha256sum --check --strict SHA256SUMS
-        printf 'commit %s\ntree %s\ngo %s\nnode %s\n' "$commit" "$tree" "$(go version)" "$(node --version)" > BASELINE.txt
+        printf 'commit %s\ntree %s\nversion %s\nbuild bash scripts/build-release.sh %s\ngo %s\nnode %s\nnpm %s\n' \
+            "$commit" "$tree" "$version" "$version" "$(go version)" "$(node --version)" "$(npm --version)" > BASELINE.txt
     )
     mkdir -p "$repo/$name-dist"
-    cp "$scratch/$name/dist/"* "$repo/$name-dist/"
+    for artifact in "$scratch/$name/dist/"*; do cp -- "$artifact" "$repo/$name-dist/"; done
 }
 
 case "${1:-both}" in
-    original) build original "$original" "$original_tree" ;;
-    prior) build prior "$prior" "$prior_tree" ;;
-    both) build original "$original" "$original_tree"; build prior "$prior" "$prior_tree" ;;
+    original) build original ;;
+    prior) build prior ;;
+    rc1) build rc1 ;;
+    both) build original; build prior ;;
     *) exit 2 ;;
 esac

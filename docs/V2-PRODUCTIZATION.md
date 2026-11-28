@@ -39,7 +39,7 @@ productization Draft PR.
 | Ubuntu 26.04 arm64 | Linux arm64 package; Ubuntu 26.04 guest reboot evidence is amd64 |
 | Nginx | 1.19.3 minimum with HTTP proxy, cache and SSL modules. Ubuntu 22.04 stock Nginx is outside the baseline. |
 | Chromium | Playwright-pinned version in CI; actual site Renderer and OBS/CEF separately qualified |
-| Legacy migration | Pin all three historical commits and trees in `tests/qualification/build-baselines.sh` |
+| Legacy migration | Pin V1, initial V2, historical recovery and merged-main rc.1 in `tests/qualification/baselines.tsv`. Verify and extract or rebuild them with `tests/qualification/build-baselines.sh`. |
 
 ## Authorization and evidence
 
@@ -54,3 +54,7 @@ Site acceptance requires the exact release SHA and a maintenance scope, approved
 Renderer test channels/accounts, the management VLAN/ACL and certificate chain,
 and approved upgrade/rollback window and thresholds. Until confirmed, retain
 `SITE ACCEPTANCE PENDING / PRODUCTION HOLD`.
+
+V2 is the supported fresh install. See [retirement scope and regression
+mapping](LEGACY-RETIREMENT.md) for checkout cleanup and rc.2 package
+qualification. The site gate in this matrix applies to both release candidates.

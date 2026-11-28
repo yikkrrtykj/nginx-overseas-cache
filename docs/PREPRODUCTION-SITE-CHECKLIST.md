@@ -3,6 +3,9 @@
 ## Current candidate selection
 
 The values in the historical section below identify the PR #8 qualification only.
+The approved rc.2 artifact must include the V2-only package manifest. Confirm all
+four Go command versions with `--version`. Preserve site V1 assets and the
+protected snapshot for any migration with a V1 rollback path.
 For V2.0.0 site work, take the exact Artifact ID, Artifact digest, commit, tree,
 architecture and tarball SHA256 from the approved [release preparation](RELEASE.md)
 run. The field operator must record the actual maintenance window, target OS and
