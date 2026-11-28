@@ -3,6 +3,9 @@ set -Eeuo pipefail
 # This test modifies services and host name resolution on a disposable runner.
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] ||
     { echo 'Use a GitHub-hosted Linux runner for the installation test' >&2; exit 2; }
+# The disposable GitHub image preinstalls tools under a writable /opt.
+sudo chown root:root /opt
+sudo chmod go-w /opt
 root=$(pwd)
 mkdir -p artifacts/install
 exec > >(tee artifacts/install/install.log) 2>&1

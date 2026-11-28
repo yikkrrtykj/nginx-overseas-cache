@@ -22,7 +22,7 @@ The relay pins the Gorilla WebSocket fix for [GO-2026-6278](https://pkg.go.dev/v
 
 See [Doctor export scope](OPERATIONS.md), [Renderer evidence boundaries](RENDERER-ACCEPTANCE.md)
 and [artifact verification](RELEASE.md). The authenticated diagnostics route
-uses the existing protected Unix socket and accepts no paths, commands or
-arguments. It returns fixed service names, result enums, numeric counters and
+reads a root-published snapshot from a fixed runtime directory. It accepts no
+paths, commands or arguments and cannot activate the Config Helper. It returns fixed service names, result enums, numeric counters and
 release provenance. The CLI never exports raw logs or the private key.
 Owner-approved independent security qualification continues under Issue #9.

@@ -47,12 +47,19 @@ jobs:
           fi
           [[ $VERSION =~ ^v2[.]0[.]0(-rc[.][1-9][0-9]*)?$ ]]
           go mod verify
+          fixture=systemd/untracked-package-negative-fixture.txt
+          printf '%s\n' 'untracked file must stay outside the release' > "$fixture"
           bash scripts/build-release.sh "$VERSION"
+          arch=amd64
+          tar -tzf "dist/nginx-overseas-cache-$VERSION-linux-$arch.tar.gz" > "$RUNNER_TEMP/asset-paths"
+          if grep -Fq -- "$(basename "$fixture")" "$RUNNER_TEMP/asset-paths"; then exit 1; fi
+          rm -- "$fixture"
           cp dist/SHA256SUMS "$RUNNER_TEMP/reference-sums"
           bash scripts/build-release.sh "$VERSION"
           cmp "$RUNNER_TEMP/reference-sums" dist/SHA256SUMS
           (cd dist; sha256sum --check --strict SHA256SUMS; cat SHA256SUMS)
           cp docs/RELEASE.md dist/RELEASE-NOTES.md
+          (cd dist; sha256sum RELEASE-NOTES.md >> SHA256SUMS; sha256sum --check --strict SHA256SUMS)
           bash tests/qualification/build-baselines.sh original
       - id: packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

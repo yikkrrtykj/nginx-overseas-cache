@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,19 +59,6 @@ func TestFanoutProjectionDropsSensitiveFields(t *testing.T) {
 	data, err := json.Marshal(f)
 	if err != nil || strings.Contains(string(data),"test-secret") { t.Fatal("unexpected diagnostic fields") }
 	if f, state = fanoutReport([]byte(raw),now.Add(-time.Minute),now); f != nil || state != Warn { t.Fatal("accepted stale status") }
-}
-
-func TestDiagnosticsRejectsInput(t *testing.T) {
-	h := DiagnosticHandler(http.NotFoundHandler(),"amd64")
-	for _, request := range []*http.Request{
-		httptest.NewRequest(http.MethodGet,"/diagnostics?path=/etc/shadow",nil),
-		httptest.NewRequest(http.MethodPost,"/diagnostics",nil),
-		httptest.NewRequest(http.MethodGet,"/diagnostics",strings.NewReader("path")),
-	} {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w,request)
-		if w.Code != http.StatusBadRequest { t.Fatal(w.Code) }
-	}
 }
 
 func TestInvalidUpstreamInputNeverDials(t *testing.T) {

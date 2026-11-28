@@ -5,21 +5,21 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo"
 version=${1:-$(git rev-parse --short=12 HEAD)}
 [[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]] || exit 2
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}
-export GOTOOLCHAIN=local
+export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+export GOTOOLCHAIN=local GOWORK=off GOENV=off
+unset GOFLAGS NODE_OPTIONS
 commit=$(git rev-parse HEAD)
 tree=$(git rev-parse 'HEAD^{tree}')
-git diff --quiet HEAD -- || {
-    printf 'release build requires an unchanged tracked source tree\n' >&2
-    exit 1
-}
-npm --prefix web ci --ignore-scripts
-npm --prefix web run build
-
 out=$repo/dist
 mkdir -p "$out"
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
+mkdir "$stage/source"
+git archive "$commit" | tar -xf - -C "$stage/source"
+cd "$stage/source"
+npm --prefix web ci --ignore-scripts
+npm --prefix web run build
+
 python3 scripts/release-metadata.py "$commit" "$tree" "$version" "$stage"
 for arch in amd64 arm64; do
     name=nginx-overseas-cache-$version-linux-$arch

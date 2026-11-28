@@ -2,6 +2,8 @@ package ops
 
 import "time"
 
+const consolePath = "/run/overseas-cache-ops/status.json"
+
 type State string
 
 const (

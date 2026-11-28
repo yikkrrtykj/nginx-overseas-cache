@@ -59,12 +59,17 @@ async function main() {
     await page.screenshot({ path: evidence + '/admin-' + version + '.png' });
     if (version === 'v2') {
       const endpoint = base + '/api/v2/diagnostics';
-      const diagnostics = await context.request.get(endpoint);
+      let diagnostics;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        diagnostics = await context.request.get(endpoint);
+        if (diagnostics.ok()) break;
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
       assert.equal(diagnostics.status(), 200);
       const system = (await diagnostics.json()).diagnostics;
       assert.equal(system.schemaVersion, 1);
       assert.ok(system.checks.some(check => check.id === 'recovery-gate' && check.state === 'PASS'));
-      assert.equal((await context.request.get(endpoint + '?path=/etc/shadow')).status(), 503);
+      assert.equal((await context.request.get(endpoint + '?path=/etc/shadow')).status(), 400);
       assert.equal((await browser.newContext().then(guest => guest.request.get(endpoint))).status(), 401);
       await page.locator('#diag-gate').scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.getElementById('diag-gate')?.textContent === 'PASS');

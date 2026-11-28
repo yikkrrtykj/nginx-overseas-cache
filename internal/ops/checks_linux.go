@@ -1,6 +1,9 @@
 package ops
 
 import (
+	"debug/elf"
+	"os/user"
+	"strconv"
 	"bufio"
 	"context"
 	"crypto/sha256"
@@ -14,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -70,7 +74,7 @@ func (r *Report) localState(ctx context.Context, o Options) {
 	default:
 		r.add("configuration-compatibility", Pass, "The known V1/V2 Renderer directives are present once", "")
 	}
-	r.management()
+	r.management(ctx)
 	r.transactions(ctx, o.Deep)
 	if !o.NginxTest {
 		r.add("nginx-config", Unknown, "Nginx syntax was not executed in read-only mode", "Use --nginx-test in the isolated, authorized environment")
@@ -79,7 +83,7 @@ func (r *Report) localState(ctx context.Context, o Options) {
 	} else { r.add("nginx-config", Pass, "Nginx accepted the installed configuration", "") }
 }
 
-func (r *Report) management() {
+func (r *Report) management(ctx context.Context) {
 	data, _, err := readRegular(adminEnv, 64<<10, true)
 	if errors.Is(err, os.ErrNotExist) {
 		r.add("management", NA, "V2 Admin settings are absent", "Confirm loopback, SSH forwarding, or the authorized site ACL before deployment")
@@ -128,7 +132,30 @@ func (r *Report) management() {
 	if cerr != nil || kerr != nil || !c.Mode().IsRegular() || !k.Mode().IsRegular() ||
 		!rootOwned(c, 0022) || !rootOwned(k, 0137) {
 		r.add("admin-tls", Fail, "TLS files are absent or have unsafe type, owner, or permissions", "Use protected files and allow only the Admin service to read the key")
-	} else { r.add("admin-tls", Pass, "TLS file ownership and private-key mode are protected", "Confirm certificate validity and key compatibility with a site handshake") }
+		return
+	}
+	group, err := user.LookupGroup("overseas-admin")
+	if err != nil {
+		r.add("admin-tls", Unknown, "Admin service group is unavailable", "Confirm the effective TLS configuration on the approved site")
+		return
+	}
+	stat := k.Sys().(*syscall.Stat_t)
+	gid, err := strconv.Atoi(group.Gid)
+	if err != nil || int(stat.Gid) != gid || k.Mode().Perm()&0040 == 0 {
+		r.add("admin-tls", Fail, "The Admin service group cannot read the private key", "Use a root-owned key readable only by the authorized Admin service group")
+		return
+	}
+	if os.Geteuid() != 0 {
+		r.add("admin-tls", Unknown, "TLS modes are protected but service readability was not verified", "Run the check locally as root")
+		return
+	}
+	for _, file := range []string{cert, key} {
+		if _, err := run(ctx, "runuser", "-u", "overseas-admin", "--", "/usr/bin/test", "-r", file); err != nil {
+			r.add("admin-tls", Fail, "Admin cannot traverse or read the configured TLS pair", "Grant the service access to the protected TLS files and parents")
+			return
+		}
+	}
+	r.add("admin-tls", Pass, "TLS file ownership, private-key mode and Admin readability passed", "Confirm certificate validity and key compatibility with a site handshake")
 }
 
 func transactionMarker(path string) (bool, error) {
@@ -194,12 +221,51 @@ func (r *Report) gate(ctx context.Context) {
 		return
 	}
 	fail := func() { r.add("recovery-gate", Fail, "Recovery files or dependency ordering failed inspection", "Use the recovery runbook before restarting any managed service") }
+	const script = "/usr/local/lib/overseas-cache/install-admin.sh"
+	const helper = "/usr/local/lib/overseas-cache/config-helper"
+	if trustedDir("/usr/local/lib/overseas-cache") != nil {
+		fail()
+		return
+	}
 	for _, path := range []string{unit, "/usr/local/lib/overseas-cache/install-admin.sh", "/usr/local/lib/overseas-cache/config-helper",
 		"/etc/systemd/system/nginx.service.d/overseas-cache-recovery.conf",
 		"/etc/systemd/system/overseas-cache-admin.service.d/overseas-cache-recovery.conf",
 		"/etc/systemd/system/ws-fanout.service.d/overseas-cache-recovery.conf"} {
 		f, err := os.Lstat(path)
-		if err != nil || !f.Mode().IsRegular() || !rootOwned(f, 0022) || (strings.HasPrefix(path, "/usr/local/") && f.Mode().Perm()&0100 == 0) { fail(); return }
+		if err != nil || !f.Mode().IsRegular() || f.Size() == 0 || !rootOwned(f, 0022) || (strings.HasPrefix(path, "/usr/local/") && f.Mode().Perm()&0100 == 0) { fail(); return }
+	}
+	data, _, err := readRegular(unit, 16<<10, true)
+	if err != nil || !gateDeclarations(string(data)) {
+		fail()
+		return
+	}
+	if _, err := run(ctx, "bash", "-n", script); err != nil {
+		fail()
+		return
+	}
+	fd, _, err := openRegular(helper, 32<<20, true)
+	if err != nil {
+		fail()
+		return
+	}
+	binary, err := elf.NewFile(fd)
+	_ = fd.Close()
+	if err != nil || (r.Architecture == "amd64" && binary.Machine != elf.EM_X86_64) ||
+		(r.Architecture == "arm64" && binary.Machine != elf.EM_AARCH64) {
+		fail()
+		return
+	}
+	v, err := run(ctx, "systemctl", "show", "--no-pager", "-p", "LoadState", "-p", "FragmentPath", "-p", "Type",
+		"-p", "ExecStart", "-p", "NeedDaemonReload", "overseas-cache-recovery.service")
+	if err != nil {
+		r.add("recovery-gate", Unknown, "Systemd could not provide the loaded recovery service", "Check the loaded recovery gate locally")
+		return
+	}
+	loaded := assignments(v, "LoadState", "FragmentPath", "Type", "ExecStart", "NeedDaemonReload")
+	if loaded["LoadState"] != "loaded" || loaded["FragmentPath"] != unit || loaded["Type"] != "oneshot" ||
+		loaded["NeedDaemonReload"] != "no" || !strings.Contains(loaded["ExecStart"], "argv[]="+script+" recover-before-start ;") {
+		fail()
+		return
 	}
 	units := []string{"nginx.service"}
 	if r.Install == "v2" { units = append(units, "overseas-cache-admin.service", "ws-fanout.service") }
@@ -212,7 +278,23 @@ func (r *Report) gate(ctx context.Context) {
 			if !found { fail(); return }
 		}
 	}
-	r.add("recovery-gate", Pass, "Protected gate files and currently loaded Requires/After ordering are present", "")
+	r.add("recovery-gate", Pass, "Gate files, loaded command and Requires/After ordering passed", "")
+}
+
+func gateDeclarations(unit string) bool {
+	wanted := map[string]bool{
+		"ConditionPathExists=|"+stateDir+"/pending-install":false,
+		"ConditionPathExists=|"+configDir+"/backups/pending":false,
+	}
+	for _, line := range strings.Split(unit, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line,"Condition") { continue }
+		seen, ok := wanted[line]
+		if !ok || seen { return false }
+		wanted[line] = true
+	}
+	for _, seen := range wanted { if !seen { return false } }
+	return true
 }
 
 var dnsName = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")

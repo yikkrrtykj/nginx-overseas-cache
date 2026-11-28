@@ -157,7 +157,8 @@ func main() {
 		log.Fatal("invalid configuration socket")
 	}
 
-	server := &http.Server{Handler: ops.DiagnosticHandler(configstore.RPC(s), runtime.GOARCH), MaxHeaderBytes: 8 << 10, ReadHeaderTimeout: 2 * time.Second,
+	go ops.PublishConsole(ctx, runtime.GOARCH)
+	server := &http.Server{Handler: configstore.RPC(s), MaxHeaderBytes: 8 << 10, ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 78 * time.Second, IdleTimeout: 5 * time.Second}
 	shutdown := make(chan error, 1)
 	go func() {

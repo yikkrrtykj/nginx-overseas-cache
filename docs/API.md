@@ -27,7 +27,7 @@ An authenticated local Admin read. The reply contains `diagnostics.schemaVersion
 (currently 1), `generatedAt`, architecture, installed version and source when
 known, optional host uptime, fixed service state and running-on-disk identity,
 transaction/gate checks and optional cache filesystem totals. Unsupported,
-unavailable and stale states remain explicit. Requests take no parameters;
+unavailable and stale states remain explicit. Requests take no parameters (HTTP 400);
 unavailable protected data returns HTTP 503 or UNKNOWN at the affected field.
 This endpoint never returns raw unit output, credentials, arbitrary paths or
 business identifiers.

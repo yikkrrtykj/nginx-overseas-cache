@@ -26,10 +26,11 @@ V2 defaults to 512 local sockets and 64 groups, 1 MiB decoded per message, 32 me
 ## Operations and release provenance
 
 The Linux `overseas-ops` CLI inspects fixed host state and projects bounded
-local data into versioned reports. For the authenticated console the existing
-systemd Unix socket exposes a fixed diagnostics read with a narrow schema and
-a short cache. The root helper accepts no diagnostic input and acquires no
-mutation lock for the read. Migration, recovery and installation locks retain
+local data into versioned reports. For the authenticated console an already active Config Helper publishes a
+fixed, versioned local report at `/run/overseas-cache-ops/status.json`, which is
+root-owned and readable by the Admin service group. The Admin read never calls
+the helper, activates a service, or accepts a selected path. Publication takes
+no mutation lock and does not run recovery. Migration, recovery and installation locks retain
 their existing ownership. The installed application directory carries
 `build.json` along with the binaries so application rollback snapshots also
 restore the reported version.

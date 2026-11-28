@@ -337,14 +337,11 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, path, session strin
 	case "/api/status":
 		jsonReply(w, 200, map[string]any{"ok": true, "status": readStatus(s.options.StatusFile, time.Now())})
 	case "/api/diagnostics":
-		reader, ok := s.options.Config.(interface {
-			Diagnostics(context.Context) (ops.ConsoleReport, error)
-		})
-		if !ok || r.URL.RawQuery != "" {
-			failure(w, 503, "系统诊断不可用")
+		if r.URL.RawQuery != "" {
+			failure(w, 400, "系统诊断不接受参数")
 			return
 		}
-		report, err := reader.Diagnostics(r.Context())
+		report, err := ops.ReadConsole()
 		if err != nil {
 			failure(w, 503, "系统诊断不可用")
 			return

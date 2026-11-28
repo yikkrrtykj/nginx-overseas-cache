@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 [[ $EUID == 0 && $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
+# The disposable GitHub image preinstalls tools under a writable /opt.
+sudo chown root:root /opt
+sudo chmod go-w /opt
 root=$PWD
-ev=$root/artifacts/qualification
-mkdir -p "$ev"
+public=$root/artifacts/qualification
+mkdir -p "$public"
 tmp=$(mktemp -d)
+ev=$tmp/evidence
+mkdir -m 0700 "$ev"
 export no_proxy='*' NO_PROXY='*'
 config=/etc/nginx/overseas-cache
 cache=/var/cache/nginx/web_cache
@@ -15,7 +20,8 @@ test_token=$(openssl rand -hex 20)
 # Register the masks before the public evidence log starts.
 printf '::add-mask::%s\n::add-mask::%s\n' "$test_password" "$test_token"
 printf '::add-mask::%s_rotated\n' "$test_password"
-exec > >(tee "$ev/lab.log") 2>&1
+exec > >(sed -e "s/$test_token/[REDACTED]/g" -e "s/$test_password/[REDACTED]/g" \
+    -E -e 's/lab-(ws|timing|browser)-[0-9a-f]{32}/[REDACTED-WS]/g' | tee "$ev/lab.log") 2>&1
 date -u --iso-8601=seconds
 cat /etc/os-release
 uname -a
@@ -62,6 +68,23 @@ cleanup() {
     for net in qual-mgmt qual-biz qual-deny; do ip netns delete "$net" 2>/dev/null || true; done
     status=$rc
     if [[ -e $ev/leak-detected ]]; then status=1; fi
+    if [[ $status == 0 ]]; then
+        # Only typed reports, benchmark timings and synthetic screenshots are public.
+        local file
+        for file in "$ev"/*.json "$ev"/*.csv "$ev"/*.png "$ev"/{head,tree,archive-checksums,build-version,licenses,systemd-verify}.txt; do
+            [[ -f $file ]] || continue
+            if grep -aqF -e "$test_password" -e "$test_token" -e 'lab-browser-' -e 'lab-ws-' -e 'lab-timing-' -- "$file"; then
+                status=1
+                break
+            fi
+        done
+        if [[ $status == 0 ]]; then
+            for file in "$ev"/*.json "$ev"/*.csv "$ev"/*.png "$ev"/{head,tree,archive-checksums,build-version,licenses,systemd-verify}.txt; do
+                [[ ! -f $file ]] || cp -- "$file" "$public/"
+            done
+        fi
+    fi
+    printf '{"schemaVersion":1,"exitCode":%d}\n' "$status" > "$public/qualification-status.json"
     exit "$status"
 }
 trap cleanup EXIT
@@ -461,6 +484,13 @@ rc=0
 [[ $rc == 1 ]]
 jq -e '.checks | any(.id=="package" and .state=="FAIL")' "$ev/preflight-corrupt.json" >/dev/null
 ln -s /dev/null "$tmp/bundle-symlink"
+saved_mode=$(stat -c %a /opt)
+chmod o+w /opt
+rc=0
+"$ops" preflight --installer-prerequisites --json > "$ev/preflight-unsafe-directory.json" || rc=$?
+chmod "$saved_mode" /opt
+[[ $rc == 1 ]]
+jq -e '.checks | any(.id=="target./opt" and .state=="FAIL")' "$ev/preflight-unsafe-directory.json" >/dev/null
 rc=0
 "$ops" doctor --bundle "$tmp/bundle-symlink" >/dev/null || rc=$?
 [[ $rc == 2 ]]

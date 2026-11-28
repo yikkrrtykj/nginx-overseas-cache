@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
-const { readFileSync, statSync, writeFileSync } = require('node:fs');
+const { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } = require('node:fs');
 const { chromium } = require('../../web/node_modules/playwright-core');
 
 const relay = 'http://10.84.72.1:23333';
@@ -176,48 +176,122 @@ async function synthetic(browser, output, faults) {
     upstreamConnections: 3, clients, results, slowClientEvidence: 'separate protocol fixture'});
 }
 
+
+function storageState(path) {
+  if (!path) return undefined;
+  assert.ok(Number.isInteger(constants.O_NOFOLLOW) && process.getuid);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd);
+    const max = 4 * 1024 * 1024;
+    assert.ok(info.isFile() && info.uid === process.getuid() && (info.mode & 0o077) === 0 && info.size <= max);
+    const buf = Buffer.alloc(max + 1);
+    let bytes = 0;
+    while (bytes < buf.length) {
+      const got = readSync(fd, buf, bytes, buf.length - bytes, null);
+      if (got === 0) break;
+      bytes += got;
+    }
+    assert.equal(bytes, info.size);
+    return JSON.parse(buf.subarray(0, bytes).toString('utf8'));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 async function real(browser, output) {
   const href = new URL(process.env.RENDERER_TEST_URL);
   const selector = process.env.RENDERER_TEST_SURFACE;
-  const stateFile = process.env.RENDERER_TEST_STORAGE_STATE;
+  const socket = new URL(process.env.RENDERER_TEST_WS_ENDPOINT);
   assert.ok(href.protocol === 'https:' && !href.username && !href.password && selector);
-  let storageState;
-  if (stateFile) {
-    const info = statSync(stateFile);
-    assert.ok(info.isFile() && (info.mode & 0o077) === 0 && info.size <= 4 * 1024 * 1024);
-    storageState = JSON.parse(readFileSync(stateFile, 'utf8'));
+  assert.ok(socket.protocol === 'wss:' && !socket.username && !socket.password && !socket.search && !socket.hash);
+  const allowed = new Set([href.origin]);
+  for (const origin of (process.env.RENDERER_TEST_HTTPS_ORIGINS ?? '').split(',').filter(Boolean)) {
+    const url = new URL(origin);
+    assert.ok(url.origin === origin && url.protocol === 'https:');
+    allowed.add(origin);
   }
-  const context = await browser.newContext({ storageState, acceptDownloads: false, permissions: [] });
+  const allowedSocket = url => {
+    const target = new URL(url);
+    return target.origin === socket.origin && target.pathname === socket.pathname;
+  };
+  const context = await browser.newContext({
+    storageState: storageState(process.env.RENDERER_TEST_STORAGE_STATE),
+    acceptDownloads: false, permissions: [], serviceWorkers: 'block',
+  });
+  await context.route('**/*', route => {
+    const next = new URL(route.request().url());
+    return allowed.has(next.origin) ? route.continue() : route.abort('blockedbyclient');
+  });
+  await context.routeWebSocket(/.*/, route => {
+    if (allowedSocket(route.url())) route.connectToServer();
+    else route.close({code: 1008, reason: 'outside authorized scope'});
+  });
+
   const page = await context.newPage();
   const start = performance.now();
-  const events = {};
-  function mark(key) { events[key] ??= Math.round(performance.now() - start); }
+  const events = [];
+  const maxEvents = 512;
+  function mark(event) {
+    if (events.length >= maxEvents) return;
+    events.push({event, ms: Math.round(performance.now() - start)});
+  }
+  let currentSocket = 0;
   page.on('websocket', ws => {
+    if (!allowedSocket(ws.url())) return;
+    const id = ++currentSocket;
     mark('websocketObserved');
-    ws.on('close', () => mark('disconnect'));
-    for (const [stream, allowed] of [['framesent','join'], ['framereceived','join_res']]) {
+    ws.on('close', () => { if (id === currentSocket) mark('disconnect'); });
+    let joined = false;
+    let firstFrame = false;
+    for (const [stream, action] of [['framesent','join'], ['framereceived','join_res']]) {
       ws.on(stream, event => {
-        if (typeof event.payload !== 'string' || event.payload.length > 16384) return;
-        try { if (JSON.parse(event.payload).action === allowed) mark(allowed); } catch { /* binary or non-JSON */ }
+        if (id !== currentSocket) return;
+        let value;
+        if (typeof event.payload === 'string' && event.payload.length <= 16384) {
+          try { value = JSON.parse(event.payload).action; } catch { /* other frame */ }
+        }
+        if (value === action) {
+          mark(action);
+          if (action === 'join') { joined = false; firstFrame = false; }
+          if (action === 'join_res') joined = true;
+        } else if (stream === 'framereceived' && joined && !firstFrame) {
+          firstFrame = true;
+          mark('firstFrameAfterJoin');
+        }
       });
     }
   });
+  const seconds = Number(process.env.RENDERER_TEST_OBSERVE_SECONDS ?? 60);
+  assert.ok(Number.isInteger(seconds) && seconds >= 15 && seconds <= 300);
   await page.goto(href.toString(), {waitUntil: 'domcontentloaded', timeout: 30000});
   const surface = page.locator(selector);
   await surface.waitFor({state: 'visible', timeout: 20000});
   mark('surfaceVisible');
-  async function fingerprint() {
-    const buffer = await surface.screenshot({timeout: 2500, animations: 'disabled'});
-    return createHash('sha256').update(buffer).digest('hex');
+  console.log('Observation armed. Use the approved fault operator and watch the live surface.');
+  const end = performance.now() + seconds * 1000;
+  let previous;
+  let lastUpdate = -Infinity;
+  while (performance.now() < end) {
+    try {
+      const buffer = await surface.screenshot({timeout: 1800, animations: 'disabled'});
+      const fingerprint = createHash('sha256').update(buffer).digest('hex');
+      if (previous && fingerprint !== previous && performance.now() - lastUpdate >= 1000) {
+        mark('surfaceChanged');
+        lastUpdate = performance.now();
+      }
+      previous = fingerprint;
+    } catch { /* transient missing surface during reconnect */ }
+    await new Promise(resolve => setTimeout(resolve, 400));
   }
-  const first = await fingerprint();
-  for (let i = 0; i < 15; i++) {
-    await new Promise(resolve => setTimeout(resolve, 450));
-    if (await fingerprint() !== first) { mark('surfaceChanged'); break; }
-  }
+  const disconnectIndex = events.findIndex(entry => entry.event === 'disconnect');
+  const postFault = disconnectIndex >= 0 ? events.slice(disconnectIndex + 1) : [];
+  const frame = postFault.find(entry => entry.event === 'firstFrameAfterJoin');
+  const pictured = frame && postFault.some(entry => entry.event === 'surfaceChanged' && entry.ms >= frame.ms);
   await context.close();
   record(output, {schemaVersion: 1, evidence: 'AUTHORIZED_REAL_RENDERER_OBSERVATION', engine: browser.version(),
-    events, recoveryAcceptance: 'requires authorized fault window and operator verification'});
+    events, candidatePictureRecoveryObserved: Boolean(pictured),
+    recoveryAcceptance: 'operator must verify correct content, synchronization and OBS/CEF separately'});
 }
 
 async function main() {

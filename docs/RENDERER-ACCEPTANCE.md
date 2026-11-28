@@ -28,6 +28,10 @@ node web/node_modules/playwright-core/cli.js install chromium
 read -rs RENDERER_TEST_URL
 export RENDERER_TEST_URL
 export RENDERER_TEST_SURFACE='canvas'
+export RENDERER_TEST_WS_ENDPOINT='wss://approved-renderer.example/ws'
+# Optional exact HTTPS origins, comma-separated, for authorized extra assets
+# export RENDERER_TEST_HTTPS_ORIGINS='https://approved-assets.example'
+export RENDERER_TEST_OBSERVE_SECONDS=60
 # Optional, a local mode-0600 Playwright storage state file
 # export RENDERER_TEST_STORAGE_STATE=/approved/local/path
 node tests/qualification/renderer-acceptance.cjs real ./renderer-observation.json --authorized-real
