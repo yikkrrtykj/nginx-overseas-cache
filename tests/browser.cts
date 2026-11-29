@@ -97,7 +97,10 @@ async function run() {
       architecture: 'amd64', uptimeSeconds: 42,
       cacheVolume: { filesystemBytes: 1000000, filesystemAvailableBytes: 500000 }, cacheAt: observedAt,
       checks: [{id: 'recovery-gate', state: 'PASS', observedAt}, {id: 'original-snapshot', state: 'UNVERIFIED', observedAt}],
-      services: [{id: 'nginx', state: 'PASS', active: 'active', observedAt}],
+      services: [
+        {id: 'nginx', state: 'PASS', active: 'active', observedAt},
+        {id: 'admin', state: 'WARN', active: 'active', executableIdentity: 'UNKNOWN', observedAt},
+      ],
     };
     let offline = false;
     await page.route(url + '/api/v2/diagnostics', route => offline ? route.fulfill({
@@ -110,12 +113,17 @@ async function run() {
     });
     await whenText(page, '#diag-freshness', '已更新');
     await whenText(page, '#diag-snapshot', '尚未深度校验');
+    await whenText(page, '#diag-services', '运行中 · 运行版本未验证');
     diagnostic = {...diagnostic, freshness: 'FAIL',
       checks: [{id: 'recovery-gate', state: 'FAIL', observedAt}],
-      services: [{id: 'nginx', state: 'PASS', active: 'active', observedAt, sampleFailed: true}],
+      services: [
+        {id: 'nginx', state: 'PASS', active: 'active', observedAt, sampleFailed: true},
+        {id: 'admin', state: 'FAIL', active: 'active', executableIdentity: 'FAIL', runningMatchesDisk: false, observedAt},
+      ],
     };
     await page.locator('#refresh').click();
     await whenText(page, '#diag-freshness', '检查失败');
+    await whenText(page, '#diag-services', '运行版本不一致');
     await whenText(page, '#diag-services', '数据过期');
     offline = true;
     await page.locator('#refresh').click();

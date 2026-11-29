@@ -143,6 +143,13 @@ for _ in {1..20}; do
     if sudo jq -e 'any(.services[]?; .id == "nginx" and .state == "PASS")' "$sample" >/dev/null 2>&1; then break; fi
     sleep 1
 done
+# Cross-UID executable inspection needs privileges deliberately absent from this unit.
+sudo jq -e '
+    .services as $services |
+    all("admin", "fanout"; . as $id |
+        $services | any(.id == $id and .active == "active" and .state == "WARN"
+            and .executableIdentity == "UNKNOWN" and (has("runningMatchesDisk") | not)))
+' "$sample" > artifacts/install/diagnostics-executable-identity.json
 observed=$(sudo jq -er '.services[] | select(.id == "nginx" and .state=="PASS") | .observedAt' "$sample")
 sudo install -d -m 0755 "$shim" "$(dirname -- "$dropin")"
 sudo install -m 0755 /usr/bin/systemctl "$shim/systemctl-real"

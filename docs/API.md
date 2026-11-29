@@ -28,6 +28,8 @@ Public renderer paths are managed by Nginx. Admin and Fanout expose `/metrics` a
 An authenticated local Admin read. The reply contains `diagnostics.schemaVersion`
 (currently 2), `serverTime`, `generatedAt`, optional `ageMs`, and `freshness` with `COLLECTING`, `FRESH`, `STALE`, `UNKNOWN`, `UNAVAILABLE` or `FAIL`. It includes architecture and verified installed build independently of the live sample, optional uptime and cache capacity, and fixed transaction, snapshot and per-service observations. `observedAt` is an individual timestamp and `sampleFailed` marks retention after a failed refresh. `UNVERIFIED` indicates a protected snapshot that has yet to pass a deep comparison. Requests take no parameters (HTTP 400). The authenticated HTTP 200 response carries the diagnostic availability verdict. No raw unit output, credentials, arbitrary paths or business identifiers are returned.
 
+An active managed process includes an `executableIdentity` verdict. `UNKNOWN` means the restricted sampler could not compare the live executable with the installed file. The service row still shows whether systemd reports it running. A privileged Doctor check can verify the comparison locally.
+
 Traffic sample totals (requests, response bytes and cache statuses) cover
 `windowFrom` to `windowThrough`. `sampleBounded` flags log tail truncation.
 The request trend uses six five-minute buckets over the same window.

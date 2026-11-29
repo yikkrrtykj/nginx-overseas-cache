@@ -17,7 +17,7 @@ export interface Diagnostics {
   installedVersion?: string;
   installedCommit?: string;
   uptimeSeconds?: number;
-  services: (DiagnosticPoint & { active: string; result?: string; runningMatchesDisk?: boolean })[] | null;
+  services: (DiagnosticPoint & { active: string; result?: string; executableIdentity?: 'PASS' | 'FAIL' | 'UNKNOWN'; runningMatchesDisk?: boolean })[] | null;
   checks: DiagnosticPoint[] | null;
   cacheVolume?: { filesystemBytes: number; filesystemAvailableBytes: number };
 }

@@ -202,8 +202,9 @@ function renderDiagnostics(data?: Diagnostics): void {
     deactivating: '停止中', reloading: '重载中',
   };
   element('diag-services', HTMLElement).replaceChildren(...(current?.services ?? []).map(item => {
-    const detail = item.runningMatchesDisk === false ? '运行版本不一致' :
-      activeLabels[item.active] ?? diagnosticLabel(item.state);
+    let detail = activeLabels[item.active] ?? diagnosticLabel(item.state);
+    if (item.runningMatchesDisk === false) detail = '运行版本不一致';
+    if (item.executableIdentity === 'UNKNOWN') detail += ' · 运行版本未验证';
     return description(labels[item.id] ?? item.id, labelPoint(item, 20000, detail));
   }));
 }

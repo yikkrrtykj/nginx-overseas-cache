@@ -72,8 +72,15 @@ func (r *Report) collectServices(ctx context.Context) {
 			if s.PID > 0 {
 				process(&s, u.binary)
 			}
-			if s.RunningMatchesDisk != nil && !*s.RunningMatchesDisk {
-				s.State = Fail
+			if u.binary != "" {
+				switch {
+				case s.RunningMatchesDisk != nil && !*s.RunningMatchesDisk:
+					s.ExecutableIdentity, s.State = Fail, Fail
+				case s.RunningMatchesDisk != nil:
+					s.ExecutableIdentity = Pass
+				case s.Active == "active":
+					s.ExecutableIdentity, s.State = Unknown, Warn
+				}
 			}
 		}
 		r.Services = append(r.Services, s)
@@ -81,7 +88,11 @@ func (r *Report) collectServices(ctx context.Context) {
 		if s.State != Pass && s.State != NA {
 			action = "Inspect this unit locally and follow the recovery runbook if a transaction is pending"
 		}
-		r.add("service."+u.id, s.State, "Service state: "+s.Active, action)
+		message := "Service state: " + s.Active
+		if s.ExecutableIdentity == Unknown {
+			message += ", executable identity could not be verified"
+		}
+		r.add("service."+u.id, s.State, message, action)
 	}
 }
 

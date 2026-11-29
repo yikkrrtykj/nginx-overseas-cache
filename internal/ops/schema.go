@@ -35,6 +35,7 @@ type Service struct {
 	RSSKiB             *uint64    `json:"rssKiB,omitempty"`
 	CPUTimeMS          *uint64    `json:"cpuTimeMs,omitempty"`
 	FDs                *int       `json:"fds,omitempty"`
+	ExecutableIdentity State      `json:"executableIdentity,omitempty"`
 	RunningMatchesDisk *bool      `json:"runningMatchesDisk,omitempty"`
 }
 
