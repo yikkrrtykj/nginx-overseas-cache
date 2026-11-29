@@ -2,6 +2,14 @@
 
 Use a disposable Ubuntu 24.04 or 26.04 host to verify the release first. An operator installs the package on the target host after approving the exact release, its backup scope and the cutover window.
 
+V2 is the supported fresh install. Production uses Ubuntu Nginx, systemd, CA
+certificates, the standard system commands checked by Preflight, and four
+packaged Go binaries. Python, Python venvs, Go, Node and npm are unnecessary on
+a fresh V2 target. Hosts that may roll back to V1 must retain the already
+installed V1 service assets, its Python environment and the protected first
+pre-V2 snapshot. An rc.2 archive contains the V2 runtime and restores V1 using
+those existing site assets.
+
 1. Install the Ubuntu Nginx and ca-certificates packages. Renderer cookie rewriting requires Nginx 1.19.3 or newer (the stock Ubuntu 22.04 Nginx 1.18 lacks this directive). Ensure systemd is running.
 2. Copy the tarball for Linux amd64 or arm64 and `SHA256SUMS`. Verify it with `sha256sum -c --ignore-missing SHA256SUMS`.
 3. Unpack and run `sudo bash scripts/install-admin.sh` from the package directory. For a fresh host supply a password at the terminal prompt. Operations retain the original V1 settings, legacy runtime files, cache directory and password record.

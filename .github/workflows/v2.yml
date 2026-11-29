@@ -37,19 +37,28 @@ jobs:
           name: go-fanout-bench
           path: go-fanout-bench.txt
 
-  legacy:
+  historical-v1:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install -r ws-fanout/requirements.txt
-      - run: python -m unittest discover -s tests -v
-      - run: node --test tests/test_admin_ui.cjs
+      - name: Verify and test the archived V1 sources
+        run: |
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          bash tests/qualification/build-baselines.sh archive-v1 | tar -xf - -C "$fixture"
+          python -m venv "$RUNNER_TEMP/v1-test-venv"
+          py="$RUNNER_TEMP/v1-test-venv/bin/python"
+          "$py" -m pip install -r "$fixture/ws-fanout/requirements.txt"
+          cd "$fixture"
+          "$py" -m unittest discover -s tests -v
+          node --test tests/test_admin_ui.cjs
 
   browser:
     runs-on: ubuntu-24.04
@@ -57,6 +66,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
@@ -121,7 +131,7 @@ jobs:
           name: linux-release
           path: dist
       - run: (cd dist && sha256sum --check SHA256SUMS)
-      - run: sudo apt-get update && sudo apt-get install -y nginx python3-venv
+      - run: sudo apt-get update && sudo apt-get install -y nginx jq
       - run: bash tests/install-linux.sh
       - uses: actions/upload-artifact@v6
         if: always()

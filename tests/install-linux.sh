@@ -27,6 +27,8 @@ trap 'diagnostics "$LINENO"' ERR
 tar -xzf "$(find dist -maxdepth 1 -name '*-linux-amd64.tar.gz' -print -quit)" -C "$tmp"
 package=$(find "$tmp" -maxdepth 1 -type d -name 'nginx-overseas-cache-*' -print -quit)
 [[ -x $package/bin/overseas-admin ]]
+package_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$package/build.json")
+bash scripts/verify-release.sh "$package_version"
 origin=93.184.215.254
 sudo ip addr add "$origin/32" dev lo
 printf '%s webcoder.atum.live webcodercdn.atum.live origin-v2.example cdn-v2.example\n' "$origin" | sudo tee -a /etc/hosts >/dev/null
@@ -101,7 +103,18 @@ fi
 [[ -z $(cache_status "http://$data/templates-auth/fixture/synthetic-path-key/static/js/main.js") ]]
 [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H 'Origin: http://other.invalid' "http://$data/ws") == 403 ]]
 if sudo grep -q 'synthetic-path-key' /var/log/overseas-cache/traffic.log; then exit 1; fi
-echo 'Fresh V2, Nginx TLS and cache boundaries passed'
+for pair in 'overseas-cache-admin overseas-admin' 'ws-fanout ws-fanout' 'overseas-cache-config config-helper'; do
+    read -r unit binary <<< "$pair"
+    systemctl show "$unit" -p ExecStart --value | grep -F "/opt/overseas-cache-v2/bin/$binary" >/dev/null
+done
+sudo test ! -e /opt/ws-fanout/venv
+sudo test ! -e /opt/nginx-overseas-cache-admin/server.py
+sudo nginx -t -q
+sudo /opt/overseas-cache-v2/bin/overseas-ops preflight --json > artifacts/install/fresh-preflight.json
+sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --json > artifacts/install/fresh-doctor.json
+jq -e --arg version "$package_version" '.installedVersion == $version and (.checks | any(.id == "recovery-gate" and .state == "PASS"))' \
+    artifacts/install/fresh-doctor.json >/dev/null
+echo 'Fresh V2, Go services, no V1 venv, Recovery Gate, and Nginx TLS/cache passed'
 install
 check_services
 login "$password"
@@ -135,9 +148,12 @@ if sudo journalctl -u overseas-cache-config.service --no-pager --grep 'stop-sigt
 fi
 echo 'Repeat install, real config apply, restarts and uninstall passed'
 
-git archive 0e2bb77bdacc4e1f825858a0d59e2070828dd1b7 | tar -xf - -C "$tmp"
+sudo apt-get install -y python3-venv
+v1_root=$tmp/historical-v1
+mkdir "$v1_root"
+bash tests/qualification/build-baselines.sh archive-v1 | tar -xf - -C "$v1_root"
 initialize "$legacy_password"
-sudo bash "$tmp/scripts/install-admin.sh"
+sudo bash "$v1_root/scripts/install-admin.sh"
 # Start with a V1 management VLAN that deliberately excludes localhost.
 management_ip=192.0.2.27
 legacy_admin=$management_ip:23000
@@ -179,5 +195,5 @@ echo 'V1 upgrade, injected install failure, and V2-to-V1 rollback passed'
 
 sudo systemctl stop v2-fixture-origin.service
 sudo /opt/ws-fanout/venv/bin/python "$root/tests/compare_fanout.py" \
-    --v1 "$tmp/ws-fanout/ws_fanout.py" --v2 "$package/bin/ws-fanout" \
+    --v1 "$v1_root/ws-fanout/ws_fanout.py" --v2 "$package/bin/ws-fanout" \
     --cert "$tmp/cert.pem" --key "$tmp/key.pem" --output "$root/artifacts/install/fanout-v1-v2.json" --soak-seconds 300

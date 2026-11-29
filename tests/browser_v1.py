@@ -3,27 +3,47 @@ import hashlib
 import json
 import os
 import sys
+import subprocess
+import tarfile
 import tempfile
 import types
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "admin"))
-if sys.platform == "win32":
-    # V1 applies flock/chown only on Linux. Browser comparison reads files.
-    sys.modules["fcntl"] = types.ModuleType("fcntl")
-import server
+REPO = Path(__file__).resolve().parents[1]
+
+
+def historical_root(destination):
+    rows = (REPO / "tests/qualification/baselines.tsv").read_text(encoding="ascii").splitlines()
+    (_, commit, tree, _) = next(row.split() for row in rows if row.startswith("v1 "))
+    env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1")
+    args = {"cwd": REPO, "env": env}
+    actual = subprocess.check_output(["git", "rev-parse", "--verify", f"{commit}^{{tree}}"], **args)
+    if actual.decode("ascii").strip() != tree:
+        raise ValueError("Historical V1 tree differs from the recorded baseline")
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", commit], stdout=archive, check=True, **args)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive) as source:
+            source.extractall(destination, filter="data")
+    return destination
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
+        legacy = historical_root(base / "v1")
+        sys.path.insert(0, str(legacy / "admin"))
+        if sys.platform == "win32":
+            # The historical comparison reads files without Linux flock/chown.
+            sys.modules["fcntl"] = types.ModuleType("fcntl")
+        import server
+
         server.PASSWORD_CONFIG = base / "password.json"
         server.PASSWORD_CONFIG.write_text(
             server.render_password_record("admin", "Local browser fixture password"), encoding="utf-8"
         )
-        server.UPSTREAM_CONFIG = ROOT / "nginx" / "conf.d" / "proxy-cache.conf"
+        server.UPSTREAM_CONFIG = legacy / "nginx" / "conf.d" / "proxy-cache.conf"
         server.SETTINGS_CONFIG = base / "settings.conf"
         server.SETTINGS_CONFIG.write_text(
             server.render_settings("fixture", "renderer", "synthetic-token-01"), encoding="utf-8"

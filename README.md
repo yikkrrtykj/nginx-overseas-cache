@@ -12,6 +12,8 @@
 
 ## 部署
 
+V2 是唯一受支持的新安装。V1 源码及其测试保存在固定 Git 历史中。已装 V1 可按手册升级，回滚使用目标机预先保留的资产与快照。
+
 在隔离主机验证后，复制对应 Linux 架构的构建包，校验 `SHA256SUMS`，从解包目录运行 `sudo bash scripts/install-admin.sh`。安装前需要 Ubuntu Nginx 和 systemd。全新安装从终端读取自定义管理密码。现有安装会继续使用原有的 PBKDF2 密码记录、源站、CDN 和渲染参数。
 
 使用 [安装、升级及回滚说明](docs/DEPLOYMENT.md) 配置 Admin 绑定地址和 TLS。渲染端仍运行兼容的内网 HTTP，链接可能携带 Token，应保持在受控局域网。管理操作迁移到单独的配置服务，控制台可恢复备份中的渲染字段。
@@ -23,9 +25,7 @@ npm --prefix web ci --ignore-scripts
 npm --prefix web run build
 go test ./...
 go vet ./...
-python -m pip install -r ws-fanout/requirements.txt
-python -m unittest discover -s tests -v
-node --test tests/test_admin_ui.cjs
+python3 --version  # 构建和历史测试使用 Python 3.12+
 ```
 
 安装 Playwright Chromium 后运行 `npm --prefix web run browser`。四种视口和状态截图输出到 `artifacts/browser/`。运行 `bash scripts/build-release.sh` 生成 Linux amd64 / arm64 包及 SHA256 校验文件。
@@ -43,3 +43,5 @@ node --test tests/test_admin_ui.cjs
 - [Renderer acceptance](docs/RENDERER-ACCEPTANCE.md)
 - [Release preparation](docs/RELEASE.md)
 - [Support matrix and acceptance](docs/V2-PRODUCTIZATION.md)
+
+- [旧运行时退役及历史基线](docs/LEGACY-RETIREMENT.md)

@@ -90,7 +90,7 @@ reboot_guest() {
 }
 wait_boot
 guest 'sudo cloud-init status --wait'
-git -C "$root" archive 0e2bb77bdacc4e1f825858a0d59e2070828dd1b7 > v1.tar
+bash "$root/tests/qualification/build-baselines.sh" archive-v1 > v1.tar
 cp "$root"/dist/nginx-overseas-cache-*-linux-amd64.tar.gz v2.tar.gz
 legacy=nginx-overseas-cache-8eaeb2aa8d8b-linux-amd64
 tar -xOzf "$root/legacy-dist/$legacy.tar.gz" "$legacy/bin/config-helper" > legacy-config-helper

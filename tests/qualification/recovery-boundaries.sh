@@ -44,7 +44,7 @@ git rev-parse HEAD 'HEAD^{tree}'
 ( cd prior-dist && sha256sum -c SHA256SUMS )
 arch=$(dpkg --print-architecture)
 mkdir -p "$home" "$fix"
-git archive 0e2bb77bdacc4e1f825858a0d59e2070828dd1b7 > "$home/v1.tar"
+bash tests/qualification/build-baselines.sh archive-v1 > "$home/v1.tar"
 install -m 0644 tests/origin_fixture.py "$home/origin.py"
 install -m 0644 "$(find prior-dist -maxdepth 1 -name "*-linux-$arch.tar.gz")" "$home/v2.tar.gz"
 tar -xzf "$(find dist -maxdepth 1 -name "*-linux-$arch.tar.gz")" --strip-components=1 -C "$fix"

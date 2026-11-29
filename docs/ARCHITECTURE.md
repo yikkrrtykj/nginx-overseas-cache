@@ -19,7 +19,7 @@ Admin runs under a dedicated account, serves embedded assets, authenticates sess
 | Password | PBKDF2-SHA256 version 1 remains readable and writable by either runtime. Sessions are reissued after process changes. |
 | Original HTTPS scan and F12 hint | Same operations and CDN ranking. V2 revalidates every redirect and bounds requests, time and bytes. Unicode hostnames are normalized to ASCII with IDNA before validation. |
 | Default management on all interfaces | Loopback by default. TLS management and explicit trusted LAN HTTP bindings are available in the V2 environment file. |
-| V1 Python admin and relay | Kept in source as comparison baselines. Previous deployment assets remain on the server during upgrade. |
+| V1 Python Admin and relay | Rebuilt from the pinned historical Git tree for comparison. The upgrader preserves previous deployment assets on the host for rollback. V2 is the only current install target. |
 
 V2 defaults to 512 local sockets and 64 groups, 1 MiB decoded per message, 32 messages / 2 MiB per socket queue and 64 MiB total queued bytes. Read reservations use an independent pool of the same size. Per-group complete-state and acknowledgement buffers are limited by group count and message sizes. Linux systemd applies a further memory ceiling. Downstream compression is disabled by default; upstream advertises per-message deflate.
 
