@@ -16,7 +16,7 @@ printf '%s\n' "Installed binary: $version" \
     'Review the nginx package transition and preserve /etc/nginx using the approved maintenance window.'
 [[ $action == --apply ]] || exit 0
 [[ $EUID == 0 ]] || die 'the operator must explicitly authorize this change as root'
-for dependency in apt-get apt-cache curl gpg tar sha256sum systemctl flock; do
+for dependency in apt-get apt-cache curl gpg tar sha256sum systemctl flock runuser; do
     command -v "$dependency" >/dev/null || die "missing $dependency; install Ubuntu prerequisites first"
 done
 exec 8>/run/overseas-cache-nginx-preparation.lock
@@ -33,13 +33,22 @@ sources=/etc/apt/sources.list.d/overseas-cache-nginx.list
 curl --fail --silent --show-error --proto '=https' --max-time 30 \
     https://nginx.org/keys/nginx_signing.key > "$scratch/key"
 gpg --batch --import "$scratch/key" >/dev/null 2>&1
-# Export only the primary fingerprint published in nginx.org's Ubuntu instructions.
-fingerprint=573BFD6B3D8FBC641079A6ABABF5BD827BD9BF62
+# Export only the primary signing fingerprints published by NGINX:
+# https://docs.nginx.com/nginx-one-console/agent/install-upgrade/install-from-oss-repo/
+approved=(
+    8540A6F18833A80E9C1653A42FD21310B49F6B46
+    573BFD6B3D8FBC641079A6ABABF5BD827BD9BF62
+    9E9BE90EACBCDE69FE9B204CBCDCD8A38D88A2B3
+)
 gpg --batch --with-colons --list-keys > "$scratch/keys"
-awk -F: '$1=="pub"{primary=1;next} $1=="sub"{primary=0} $1=="fpr"&&primary{print $10;primary=0}' "$scratch/keys" |
-    grep -Fx "$fingerprint" >/dev/null || die 'no pinned nginx.org signing key was found'
-gpg --batch --export "$fingerprint" > "$scratch/keyring"
-[[ -s $scratch/keyring ]] || die 'cannot export the pinned nginx.org signing key'
+awk -F: '$1=="pub"{primary=1;next} $1=="sub"{primary=0} $1=="fpr"&&primary{print $10;primary=0}' \
+    "$scratch/keys" > "$scratch/fingerprints"
+for fingerprint in "${approved[@]}"; do
+    if grep -Fx "$fingerprint" "$scratch/fingerprints" >/dev/null; then
+        gpg --batch --export "$fingerprint" >> "$scratch/keyring"
+    fi
+done
+[[ -s $scratch/keyring ]] || die 'no pinned nginx.org signing key was found'
 printf 'deb [arch=%s signed-by=%s] https://nginx.org/packages/ubuntu jammy nginx\n' "$arch" "$keyring" > "$scratch/source"
 for entry in "$keyring:$scratch/keyring" "$sources:$scratch/source"; do
     destination=${entry%%:*}

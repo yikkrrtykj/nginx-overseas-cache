@@ -117,6 +117,48 @@ sudo ip netns delete rc3-admin-peer
 check_services
 login "$password"
 echo 'PASS trusted peer, routed deny, ambiguous selection, same-subnet lease change and fallback on subnet change'
+# Delay only the fixed systemctl command inside the sampler sandbox.
+# The host's systemctl executable and the configuration helper are unaffected.
+sampler=overseas-cache-diagnostics.service
+sample=/run/overseas-cache-diagnostics/status.json
+shim=/run/rc3-qualification-systemctl
+dropin=/etc/systemd/system/$sampler.d/rc3-slow-query.conf
+for _ in {1..20}; do
+    if sudo jq -e 'any(.services[]?; .id == "nginx" and .state == "PASS")' "$sample" >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+observed=$(sudo jq -er '.services[] | select(.id == "nginx" and .state=="PASS") | .observedAt' "$sample")
+sudo install -d -m 0755 "$shim" "$(dirname -- "$dropin")"
+sudo install -m 0755 /usr/bin/systemctl "$shim/systemctl-real"
+cat <<'SHIM' | sudo tee "$shim/systemctl" >/dev/null
+#!/bin/bash
+if [[ ${1:-} == --no-pager && ${2:-} == show && ${4:-} == Id ]]; then exec /usr/bin/sleep 7; fi
+exec /run/rc3-qualification-systemctl/systemctl-real "$@"
+SHIM
+sudo chmod 0755 "$shim/systemctl"
+printf '[Service]\nBindReadOnlyPaths=%s/systemctl:/usr/bin/systemctl\n' "$shim" | sudo tee "$dropin" >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl restart "$sampler"
+sleep 23
+sudo jq -e --arg observed "$observed" '
+    any(.services[]?; .id=="nginx" and .state=="PASS" and .observedAt==$observed and .sampleFailed==true)
+    and .cacheAt > $observed
+' "$sample" > artifacts/install/diagnostics-timeout-check.json
+sudo rm -f "$dropin"
+sudo systemctl daemon-reload
+sudo systemctl restart "$sampler"
+for _ in {1..20}; do
+    if sudo jq -e --arg observed "$observed" '
+        any(.services[]?; .id=="nginx" and .state=="PASS" and .observedAt > $observed and .sampleFailed!=true)
+    ' "$sample" >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+sudo jq -e --arg observed "$observed" '
+    any(.services[]?; .id=="nginx" and .state=="PASS" and .observedAt > $observed and .sampleFailed!=true)
+' "$sample" > artifacts/install/diagnostics-recovery-check.json
+systemctl show "$sampler" -p CPUUsageNSec -p MemoryCurrent -p MemoryMax -p CPUQuotaPerSecUSec \
+    > artifacts/install/diagnostics-resource-budget.txt
+echo 'PASS repeated service-query timeouts retained previous evidence, cache continued, sampler recovered'
 # The upstream fixture is deliberately untrusted until its CA is installed.
 [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "http://$data/render") == 502 ]]
 sudo install -m 0644 "$tmp/cert.pem" /usr/local/share/ca-certificates/overseas-fixture.crt

@@ -51,6 +51,8 @@ for arch in amd64 arm64; do
         "$version" "$commit" "$tree" "$arch" > "$root/build.json"
     cp -- docs/DEPLOYMENT.md docs/SECURITY.md docs/OPERATIONS.md docs/RELEASE.md \
         docs/PREPRODUCTION-SITE-CHECKLIST.md docs/RENDERER-ACCEPTANCE.md "$root/"
+    install -d "$root/docs/screenshots"
+    cp -- docs/screenshots/rc3-{desktop,mobile}.png "$root/docs/screenshots/"
     cp "$(go list -m -f '{{.Dir}}' github.com/gorilla/websocket)/LICENSE" "$root/licenses/gorilla-websocket.txt"
     cp "$(go list -m -f '{{.Dir}}' golang.org/x/net)/LICENSE" "$root/licenses/x-net.txt"
     cp "$(go list -m -f '{{.Dir}}' golang.org/x/net)/PATENTS" "$root/licenses/x-net-patents.txt"

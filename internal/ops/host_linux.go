@@ -155,8 +155,10 @@ func (r *Report) platform(ctx context.Context) {
 		r.add("os", Unknown, "Linux release metadata is unavailable", "Confirm the distribution and supported version")
 	} else {
 		info := osAssignment(string(data))
-		if info["ID"] == "ubuntu" && (info["VERSION_ID"] == "24.04" || info["VERSION_ID"] == "26.04") {
+		if info["ID"] == "ubuntu" {
 			r.OS = "ubuntu " + info["VERSION_ID"]
+		}
+		if r.OS == "ubuntu 24.04" || r.OS == "ubuntu 26.04" {
 			r.add("os", Pass, "Ubuntu baseline is supported", "")
 		} else {
 			r.add("os", Warn, "Distribution is outside the validated Ubuntu baselines", "Qualify this distribution before deployment")
@@ -179,7 +181,11 @@ func (r *Report) platform(ctx context.Context) {
 	} else {
 		r.NginxVersion = match[1]
 		if _, err := run(ctx, "dpkg", "--compare-versions", match[1], "ge", "1.19.3"); err != nil {
-			r.add("nginx-version", Fail, "Nginx 1.19.3 or newer is required", "Upgrade Nginx before deployment")
+			action := "Upgrade Nginx before deployment"
+			if r.OS == "ubuntu 22.04" {
+				action = "Inspect the signed Jammy preparation plan with bash scripts/prepare-nginx.sh --plan"
+			}
+			r.add("nginx-version", Fail, "Nginx 1.19.3 or newer is required", action)
 		} else {
 			r.add("nginx-version", Pass, "Nginx version meets the minimum", "")
 		}

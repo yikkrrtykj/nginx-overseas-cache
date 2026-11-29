@@ -46,6 +46,7 @@ svg { display: block; flex-shrink: 0; fill: none; stroke: currentColor; stroke-w
 .top { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px min(4vw, 44px); border-bottom: 1px solid var(--border); }
 .top p, .section-head p { color: var(--muted); font-size: 12px; }
 .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.top-actions svg { width: var(--icon); height: var(--icon); }
 .dashboard { display: grid; gap: var(--gap); max-width: 1680px; padding: 22px min(4vw, 44px) 40px; margin: 0 auto; }
 .metrics { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); border: 1px solid var(--border); background: var(--panel); border-radius: var(--radius); }
 .metrics > div, .compact-metrics > div { display: grid; gap: 3px; padding: 13px 16px; min-width: 0; }
@@ -119,7 +120,12 @@ dialog .data-list > div { padding-inline: 0; }
   .metrics > div:nth-child(n+3) { border-top: 1px solid var(--border); }
   .split, .config-grid { grid-template-columns: minmax(0,1fr); }
   .config-grid > :last-child { border-left: 0; border-top: 1px solid var(--border); }
+  .top { gap: 8px; padding-block: 10px; }
+  .top h1 { font-size: 22px; line-height: 1.2; }
   .top-actions { gap: 5px; }
+  .top-actions .quiet { min-height: 34px; padding-inline: 9px; }
+  .metrics > div { padding-block: 9px; }
+  .metrics > div:last-child { grid-column: 1 / -1; }
   .compact-metrics > div { padding-inline: 9px; }
   .rollback { flex-wrap: wrap; }
   th, td { padding-inline: 10px; }

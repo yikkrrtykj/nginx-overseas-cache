@@ -54,7 +54,11 @@ sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep
 
 ## 控制台
 
-新版界面采用全宽操作栏，独立显示共享连接、缓存流量和系统采样状态。桌面和移动截图由 [Chromium 回归](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/workflows/v2.yml) 上传至 `console-before-after`。
+新版界面采用全宽操作栏，独立显示共享连接、缓存流量和系统采样状态。下图由 Chromium 使用合成连接和诊断数据实拍。查看 [390px 移动端](docs/screenshots/rc3-mobile.png)。
+
+![rc.3 Graphite 控制台桌面截图](docs/screenshots/rc3-desktop.png)
+
+完整的桌面和移动端截图由 [Chromium 回归](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/workflows/v2.yml) 上传至 `console-before-after`。
 
 ## 构建和长期归档
 
@@ -71,4 +75,4 @@ go vet ./...
 运行 `node web/node_modules/playwright-core/cli.js install chromium` 及 `npm --prefix web run browser` 可在 `artifacts/browser/` 生成截图。使用 `bash scripts/build-release.sh v2.0.0-rc.3` 从获准的精确 Git 树重建发布包。旧版从 [固定 Git 基线](docs/RELEASE.md#rebuilding-historical-fixtures) 重建，再与候选归档记录核对。
 
 - [架构与权限](docs/ARCHITECTURE.md) · [API](docs/API.md) · [安全边界](docs/SECURITY.md) · [界面规范](design.md)
-- [Renderer 验收](docs/RENDERER-ACCEPTANCE.md) · [历史基线](docs/LEGACY-RETIREMENT.md) · [现场清单](docs/PREPRODUCTION-SITE-CHECKLIST.md)
+- [rc.3 工具链审计与回归范围](docs/RC3-QUALIFICATION.md) · [Renderer 验收](docs/RENDERER-ACCEPTANCE.md) · [历史基线](docs/LEGACY-RETIREMENT.md) · [现场清单](docs/PREPRODUCTION-SITE-CHECKLIST.md)

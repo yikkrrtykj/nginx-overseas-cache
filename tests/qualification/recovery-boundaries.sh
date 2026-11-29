@@ -142,7 +142,9 @@ check_helper_response() {
         python3 -c 'import json,sys; assert json.load(sys.stdin).get("error", "") == sys.argv[1]' "$expected"
 }
 prepare_v1() {
-    bash "$root/tests/qualification/boot-guest.sh" provision
+    for stage in prepare origin provision; do
+        bash "$root/tests/qualification/boot-guest.sh" "$stage"
+    done
     op install
     positive_v2
     p 'upgrade original Draft V2 to exact fixed package'

@@ -90,9 +90,9 @@ async function run() {
     await whenText(page, '#local-clients', '29');
     assert.equal(await page.locator('main > .top').count(), 1);
     assert.equal(await page.locator('aside, nav').count(), 0);
-    const observedAt = '2026-11-29T12:00:00.000Z';
+    const observedAt = new Date(Date.now() - 5000).toISOString();
     let diagnostic: Diagnostics = {
-      schemaVersion: 2, serverTime: '2026-11-29T12:00:05.000Z', generatedAt: observedAt,
+      schemaVersion: 2, serverTime: new Date().toISOString(), generatedAt: observedAt,
       freshness: 'FRESH', ageMs: 5000, installedVersion: 'v2.0.0-rc.3', installedCommit: 'a'.repeat(40),
       architecture: 'amd64', uptimeSeconds: 42,
       cacheVolume: { filesystemBytes: 1000000, filesystemAvailableBytes: 500000 }, cacheAt: observedAt,
@@ -123,11 +123,20 @@ async function run() {
     await whenText(page, '#diag-build', 'v2.0.0-rc.3');
     offline = false;
     diagnostic = {...diagnostic, freshness: 'FRESH',
-      checks: [{id: 'recovery-gate', state: 'PASS', observedAt}, {id: 'original-snapshot', state: 'PASS', observedAt}],
+      checks: [
+        {id: 'recovery-gate', state: 'PASS', observedAt}, {id: 'original-snapshot', state: 'PASS', observedAt},
+        {id: 'pending-install', state: 'PASS', observedAt}, {id: 'pending-config', state: 'PASS', observedAt},
+      ],
       services: [{id: 'nginx', state: 'PASS', active: 'active', observedAt}],
     };
     await page.locator('#refresh').click();
     await whenText(page, '#diag-snapshot', '完整性校验通过');
+    await page.evaluate(() => {
+      const original = Date.now.bind(Date);
+      Date.now = () => original() - 180000;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await whenText(page, '#diag-freshness', '已更新');
     await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('#save')?.disabled === false);
     assert.equal((await page.request.post(url + '/api/v2/logout', {
       headers: { Origin: 'https://other.invalid' }, data: {},
@@ -141,6 +150,8 @@ async function run() {
         await target.setViewportSize({ width, height });
         await target.screenshot({ path: path.join(artifact, version + '-' + width + 'x' + height + '.png') });
       }
+      assert.ok((await page.locator('.top').boundingBox())!.height < 125, 'oversized toolbar');
+      if (width === 390) await page.screenshot({path: path.join(artifact, 'v2-mobile-full.png'), fullPage: true});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'document overflows viewport at ' + width + 'x' + height);
     }
     await before.close();
