@@ -70,6 +70,12 @@ func readPassword(path string) (passwordRecord, error) {
 	return record, nil
 }
 
+// PasswordUsername exposes only the validated, non-secret account name.
+func PasswordUsername(path string) (string, error) {
+	record, err := readPassword(path)
+	return record.Username, err
+}
+
 func (r passwordRecord) verify(username, password string) bool {
 	if len(password) > 1024 || len(username) > 64 {
 		return false

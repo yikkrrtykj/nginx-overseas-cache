@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"time"
 )
+
+const fastInterval = 5 * time.Second
+const expiry = 20 * time.Second
 
 func ReadConsole() (ConsoleReport, error) {
 	var report ConsoleReport
@@ -23,37 +26,189 @@ func ReadConsole() (ConsoleReport, error) {
 	}
 	defer f.Close()
 	decoder := json.NewDecoder(io.LimitReader(f, 24<<10))
-	if err := decoder.Decode(&report); err != nil || decoder.Decode(new(any)) != io.EOF || report.Schema != 1 {
+	if err := decoder.Decode(&report); err != nil || decoder.Decode(new(any)) != io.EOF || report.Schema != 2 {
 		return ConsoleReport{}, errors.New("invalid diagnostics snapshot")
 	}
 	return report, nil
 }
 
-// PublishConsole runs only in an already activated configuration helper.
-// The Admin route reads this snapshot directly and cannot activate the helper.
-func PublishConsole(ctx context.Context, architecture string) {
-	dir := filepath.Dir(consolePath)
-	if trustedDir(dir) != nil {
-		return
-	}
-	group, err := user.LookupGroup("overseas-admin")
+// ConsoleView adds a server-clock verdict and independent build information.
+func ConsoleView(now, adminStarted time.Time, architecture string) ConsoleReport {
+	report, err := ReadConsole()
 	if err != nil {
-		return
+		report = ConsoleReport{Schema: 2, Freshness: "UNKNOWN"}
+		if errors.Is(err, os.ErrNotExist) {
+			report.Freshness = "UNAVAILABLE"
+			if now.Sub(adminStarted) < expiry {
+				report.Freshness = "COLLECTING"
+			}
+		}
+	} else {
+		report.classify(now)
 	}
-	gid, err := strconv.Atoi(group.Gid)
-	if err != nil {
-		return
-	}
+	static := Report{}
+	static.buildIdentity()
+	report.Architecture, report.InstalledVersion, report.InstalledCommit = architecture, static.InstalledVersion, static.InstalledCommit
+	report.ServerTime = now.UTC()
+	return report
+}
 
-	ticker := time.NewTicker(10 * time.Second)
+func (report *ConsoleReport) classify(now time.Time) {
+	report.Freshness = "UNKNOWN"
+	if report.At.IsZero() {
+		return
+	}
+	age := now.Sub(report.At)
+	ms := age.Milliseconds()
+	report.AgeMS = &ms
+	switch {
+	case age < -2*time.Second:
+		return
+	case age > expiry:
+		report.Freshness = "STALE"
+		return
+	}
+	report.Freshness = "FRESH"
+	for _, check := range report.Checks {
+		if check.State == Fail && !check.SampleFailed {
+			report.Freshness = "FAIL"
+		}
+	}
+	for _, service := range report.Services {
+		if service.State == Fail && !service.SampleFailed {
+			report.Freshness = "FAIL"
+		}
+	}
+}
+
+func mergeChecks(old []Check, next []Check, now time.Time) []Check {
+	for _, current := range next {
+		index := len(old)
+		for i, previous := range old {
+			if current.ID == previous.ID {
+				index = i
+				break
+			}
+		}
+		if current.State != Unknown {
+			current.ObservedAt = &now
+		}
+		if index == len(old) {
+			old = append(old, current)
+			continue
+		}
+		if current.State == Unknown && old[index].ObservedAt != nil {
+			old[index].SampleFailed = true
+		} else {
+			old[index] = current
+		}
+	}
+	return old
+}
+
+func (report *ConsoleReport) fast(ctx context.Context) {
+	sample := Report{Install: "v2"}
+	now := time.Now().UTC()
+	sample.pendingTransactions()
+	sample.collectCache(ctx)
+	if sample.Cache != nil {
+		report.Cache, report.CacheAt, report.CacheFailed = sample.Cache, &now, false
+	} else {
+		report.CacheFailed = true
+	}
+	if data, _, err := readRegular("/proc/uptime", 1024, false); err == nil {
+		for i, b := range data {
+			if b != '.' {
+				continue
+			}
+			if seconds, err := strconv.ParseUint(string(data[:i]), 10, 64); err == nil {
+				report.UptimeSeconds = &seconds
+			}
+			break
+		}
+	}
+	report.Checks = mergeChecks(report.Checks, sample.Checks, now)
+
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	sample.Checks = nil
+	sample.collectServices(bounded)
+	valid := sample.Cache != nil
+	for _, current := range sample.Services {
+		index := len(report.Services)
+		for i, prev := range report.Services {
+			if prev.ID == current.ID {
+				index = i
+				break
+			}
+		}
+		if current.State != Unknown {
+			current.ObservedAt = &now
+			valid = true
+		}
+		switch {
+		case index == len(report.Services):
+			report.Services = append(report.Services, current)
+		case current.State == Unknown && report.Services[index].ObservedAt != nil:
+			report.Services[index].SampleFailed = true
+		default:
+			report.Services[index] = current
+		}
+	}
+	if valid {
+		report.At = now
+	}
+}
+
+func smallSnapshot(ctx context.Context) bool {
+	name, err := os.Readlink(stateDir + "/original")
+	if err != nil || !snapshotName.MatchString(name) {
+		return false
+	}
+	dir := filepath.Join(stateDir, name)
+	if trustedDir(dir) != nil {
+		return false
+	}
+	var total int64
+	count := 0
+	err = filepath.WalkDir(dir, func(_ string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		count++
+		if ctx.Err() != nil || count > 4096 {
+			return errors.New("snapshot walk exceeded inspection budget")
+		}
+		if entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			total += info.Size()
+			if total > 32<<20 {
+				return errors.New("snapshot exceeds automatic verification size")
+			}
+		}
+		return nil
+	})
+	return err == nil
+}
+
+func slowChecks(ctx context.Context, output chan<- []Check) {
+	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
-		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
-		report := Console(bounded, architecture)
-		valid := bounded.Err() == nil
+		report := Report{Install: "v2"}
+		bounded, cancel := context.WithTimeout(ctx, 4*time.Second)
+		report.gate(bounded)
 		cancel()
-		if valid {
-			_ = writeConsole(consolePath, gid, report)
+		bounded, cancel = context.WithTimeout(ctx, 4*time.Second)
+		report.snapshots(bounded, smallSnapshot(bounded))
+		cancel()
+		select {
+		case output <- report.Checks:
+		case <-ctx.Done():
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -63,8 +218,38 @@ func PublishConsole(ctx context.Context, architecture string) {
 	}
 }
 
-func writeConsole(path string, gid int, report ConsoleReport) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".status-")
+// PublishConsole is a service entry point with fixed local, read-only inputs.
+func PublishConsole(ctx context.Context) error {
+	if err := trustedDir(filepath.Dir(consolePath)); err != nil {
+		return err
+	}
+	report, err := ReadConsole()
+	if err != nil {
+		report = ConsoleReport{Schema: 2}
+	}
+	ticker := time.NewTicker(fastInterval)
+	defer ticker.Stop()
+	slow := make(chan []Check, 1)
+	go slowChecks(ctx, slow)
+	report.fast(ctx)
+	for {
+		if err := writeConsole(consolePath, report); err != nil {
+			log.Printf("publish diagnostic sample: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			report.fast(ctx)
+		case checks := <-slow:
+			report.Checks = mergeChecks(report.Checks, checks, time.Now().UTC())
+		}
+	}
+}
+
+func writeConsole(path string, report ConsoleReport) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".status-")
 	if err != nil {
 		return err
 	}
@@ -73,9 +258,7 @@ func writeConsole(path string, gid int, report ConsoleReport) error {
 	if err := json.NewEncoder(f).Encode(report); err != nil {
 		return err
 	}
-	if err := f.Chown(0, gid); err != nil {
-		return err
-	}
+	// The service's primary group is overseas-admin, and the file is root-owned.
 	if err := f.Chmod(0640); err != nil {
 		return err
 	}
