@@ -70,6 +70,53 @@ initialize "$password"
 install
 check_services
 login "$password"
+
+# The extra links represent a management NIC and an untrusted routed source.
+# The hosted runner's own address, default route and SSH connectivity stay intact.
+sudo ip netns add rc3-admin-peer
+sudo ip link add rc3-admin type veth peer name rc3-peer
+sudo ip link set rc3-peer netns rc3-admin-peer
+sudo ip addr add 172.31.200.1/24 dev rc3-admin
+sudo ip addr add 172.31.201.1/24 dev rc3-admin
+sudo ip link set rc3-admin up
+sudo ip -n rc3-admin-peer addr add 172.31.200.2/24 dev rc3-peer
+sudo ip -n rc3-admin-peer addr add 172.31.201.2/24 dev rc3-peer
+sudo ip -n rc3-admin-peer link set rc3-peer up
+ops=/opt/overseas-cache-v2/bin/overseas-ops
+env_file=/etc/nginx/overseas-cache/admin-v2.env
+if sudo "$ops" management-env auto >/dev/null; then
+    echo 'Automatic selection opened an ambiguous host' >&2; exit 1
+fi
+# Isolate one candidate address on the management interface and reach it from
+# the second subnet through a distinct route and source.
+sudo ip addr del 172.31.201.1/24 dev rc3-admin
+sudo ip route add 172.31.201.2/32 dev rc3-admin
+sudo cp "$env_file" "$tmp/original-admin.env"
+sudo "$ops" management-env rc3-admin | sudo tee "$env_file" >/dev/null
+sudo systemctl restart overseas-cache-admin
+peer_curl() {
+    sudo ip netns exec rc3-admin-peer curl --noproxy '*' -sS --max-time 2 "$@"
+}
+management=172.31.200.1
+peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$management:23000/login" >/dev/null
+[[ $(peer_curl --interface 172.31.201.2 -o /dev/null -w '%{http_code}' "http://$management:23000/login") == 403 ]]
+login "$password"
+sudo ip addr del 172.31.200.1/24 dev rc3-admin
+sudo ip addr add 172.31.200.3/24 dev rc3-admin
+peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://172.31.200.3:23000/login" >/dev/null
+sudo ip addr del 172.31.200.3/24 dev rc3-admin
+sudo ip addr add 172.31.201.1/24 dev rc3-admin
+sleep 3
+if peer_curl --fail "http://172.31.201.1:23000/login" >/dev/null 2>&1; then
+    echo 'Management accepted an address outside the pinned subnet' >&2; exit 1
+fi
+login "$password"
+sudo cp "$tmp/original-admin.env" "$env_file"
+sudo systemctl restart overseas-cache-admin
+sudo ip netns delete rc3-admin-peer
+check_services
+login "$password"
+echo 'PASS trusted peer, routed deny, ambiguous selection, same-subnet lease change and fallback on subnet change'
 # The upstream fixture is deliberately untrusted until its CA is installed.
 [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "http://$data/render") == 502 ]]
 sudo install -m 0644 "$tmp/cert.pem" /usr/local/share/ca-certificates/overseas-fixture.crt

@@ -18,7 +18,7 @@ Admin runs under a dedicated account, serves embedded assets, authenticates sess
 | Current config and token | Original settings format and paths, blank token retains current value, discovery requires current channel and token. |
 | Password | PBKDF2-SHA256 version 1 remains readable and writable by either runtime. Sessions are reissued after process changes. |
 | Original HTTPS scan and F12 hint | Same operations and CDN ranking. V2 revalidates every redirect and bounds requests, time and bytes. Unicode hostnames are normalized to ASCII with IDNA before validation. |
-| Default management on all interfaces | Loopback by default. TLS management and explicit trusted LAN HTTP bindings are available in the V2 environment file. |
+| Default management on all interfaces | Fresh installs reuse an unambiguous private IPv4 interface and its CIDR, plus loopback. Existing policies are preserved. Explicit bindings and TLS remain available. |
 | V1 Python Admin and relay | Rebuilt from the pinned historical Git tree for comparison. The upgrader preserves previous deployment assets on the host for rollback. V2 is the only current install target. |
 
 V2 defaults to 512 local sockets and 64 groups, 1 MiB decoded per message, 32 messages / 2 MiB per socket queue and 64 MiB total queued bytes. Read reservations use an independent pool of the same size. Per-group complete-state and acknowledgement buffers are limited by group count and message sizes. Linux systemd applies a further memory ceiling. Downstream compression is disabled by default; upstream advertises per-message deflate.
@@ -26,11 +26,6 @@ V2 defaults to 512 local sockets and 64 groups, 1 MiB decoded per message, 32 me
 ## Operations and release provenance
 
 The Linux `overseas-ops` CLI inspects fixed host state and projects bounded
-local data into versioned reports. For the authenticated console an already active Config Helper publishes a
-fixed, versioned local report at `/run/overseas-cache-ops/status.json`, which is
-root-owned and readable by the Admin service group. The Admin read never calls
-the helper, activates a service, or accepts a selected path. Publication takes
-no mutation lock and does not run recovery. Migration, recovery and installation locks retain
-their existing ownership. The installed application directory carries
+local data into versioned reports. For the authenticated console, `overseas-cache-diagnostics.service` writes the fixed snapshot at `/run/overseas-cache-diagnostics/status.json`. The group-readable root-owned file is replaced atomically. Independent fast (5-second) and slower (60-second) checks retain the last verified observation on transient errors. Admin adds server time, freshness and the independently read build identity. The status route does not call the Config Helper, open arbitrary paths, run a command or acquire mutation locks. Migration and recovery locks retain their existing ownership. The installed application directory carries
 `build.json` along with the binaries so application rollback snapshots also
 restore the reported version.

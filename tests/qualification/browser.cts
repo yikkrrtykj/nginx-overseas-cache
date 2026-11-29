@@ -1,7 +1,10 @@
-const assert = require('node:assert/strict');
-const { chromium } = require('../../web/node_modules/playwright-core');
+import type { Page } from '../../web/node_modules/playwright-core';
+import type { Diagnostics } from '../../web/src/api.js';
 
-async function signIn(page, base, version, password) {
+const assert: typeof import('node:assert/strict') = require('node:assert/strict');
+const { chromium } = require('../../web/node_modules/playwright-core') as typeof import('../../web/node_modules/playwright-core');
+
+async function signIn(page: Page, base: string, version: string, password: string) {
   await page.goto(base + '/login');
   await page.locator('#username').fill('admin');
   await page.locator('#password').fill(password);
@@ -12,7 +15,7 @@ async function signIn(page, base, version, password) {
   await page.waitForURL(base + '/');
 }
 
-async function rotate(page, base, currentPassword, newPassword) {
+async function rotate(page: Page, base: string, currentPassword: string, newPassword: string) {
   await page.locator('#password-open').click();
   await page.locator('#current-password').fill(currentPassword);
   await page.locator('#new-password').fill(newPassword);
@@ -24,17 +27,20 @@ async function rotate(page, base, currentPassword, newPassword) {
 
 async function main() {
   const [version, base, evidence] = process.argv.slice(2);
+  const originalPassword = process.env.QUAL_PASSWORD;
+  assert.ok(version && base && evidence && originalPassword, 'expected mode, host, evidence and fixture password');
   const browser = await chromium.launch({ args: ['--no-sandbox'], executablePath: process.env.QUAL_BROWSER_EXECUTABLE || undefined });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
-    const originalPassword = process.env.QUAL_PASSWORD;
     await signIn(page, base, version, originalPassword);
     if (version === 'maintenance') {
+      const token = process.env.QUAL_TOKEN;
+      assert.ok(token, 'missing discovery fixture token');
       const source = new URL('https://webcoder.atum.live/render');
       source.search = new URLSearchParams({
-        rendererMode: 'onair', channelId: 'qualification', accountId: 'pgs26p', token: process.env.QUAL_TOKEN
-      });
+        rendererMode: 'onair', channelId: 'qualification', accountId: 'pgs26p', token
+      }).toString();
       await page.locator('#source').fill(source.toString());
       const discovery = page.waitForResponse(response => response.url() === base + '/api/v2/discover');
       await page.locator('#discover').click();
@@ -59,20 +65,22 @@ async function main() {
     await page.screenshot({ path: evidence + '/admin-' + version + '.png' });
     if (version === 'v2') {
       const endpoint = base + '/api/v2/diagnostics';
-      let diagnostics;
-      for (let attempt = 0; attempt < 20; attempt++) {
-        diagnostics = await context.request.get(endpoint);
-        if (diagnostics.ok()) break;
+      let system: Diagnostics | undefined;
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const response = await context.request.get(endpoint);
+        assert.equal(response.status(), 200);
+        system = (await response.json() as {diagnostics: Diagnostics}).diagnostics;
+        if (system.checks?.some(check => check.id === 'recovery-gate' && check.state === 'PASS')) break;
         await new Promise(resolve => setTimeout(resolve, 500));
       }
-      assert.equal(diagnostics.status(), 200);
-      const system = (await diagnostics.json()).diagnostics;
-      assert.equal(system.schemaVersion, 1);
-      assert.ok(system.checks.some(check => check.id === 'recovery-gate' && check.state === 'PASS'));
+      assert.ok(system);
+      assert.equal(system.schemaVersion, 2);
+      assert.ok(system.checks?.some(check => check.id === 'recovery-gate' && check.state === 'PASS'));
+      assert.ok(Date.parse(system.serverTime) >= Date.parse(system.generatedAt));
       assert.equal((await context.request.get(endpoint + '?path=/etc/shadow')).status(), 400);
       assert.equal((await browser.newContext().then(guest => guest.request.get(endpoint))).status(), 401);
       await page.locator('#diag-gate').scrollIntoViewIfNeeded();
-      await page.waitForFunction(() => document.getElementById('diag-gate')?.textContent === 'PASS');
+      await page.waitForFunction(() => document.getElementById('diag-gate')?.textContent === '正常');
       await page.screenshot({ path: evidence + '/admin-system-diagnostics.png' });
       await page.locator('#configuration').scrollIntoViewIfNeeded();
       await page.locator('#channel').fill('browser-qualified-change');

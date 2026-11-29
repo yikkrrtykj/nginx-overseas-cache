@@ -1,0 +1,37 @@
+[Unit]
+Description=Overseas Cache read-only diagnostics sampler
+After=overseas-cache-recovery.service
+
+[Service]
+Type=simple
+User=root
+Group=overseas-admin
+ExecStart=/opt/overseas-cache-v2/bin/overseas-ops collect
+RuntimeDirectory=overseas-cache-diagnostics
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Restart=on-failure
+RestartSec=2
+MemoryMax=64M
+TasksMax=24
+CPUQuota=20%
+Nice=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

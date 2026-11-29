@@ -5,6 +5,7 @@
 | Nginx renderer | Allowlisted LAN IPv4/IPv6. The root redirect runs after Nginx access checks. Browser WebSocket Origin must match the renderer authority. |
 | Fanout | Loopback listener under the `overseas-fanout` account. Nginx replaces destination headers. Outbound WSS verifies TLS and pins validated public DNS answers. |
 | Admin | `overseas-admin` account, CIDR and Host checks, no forwarding-header trust, Secure cookies over TLS, same-origin POST and session-bound CSRF. |
+| Diagnostics sampler | Fixed systemd-managed command, read-only system paths, AF_UNIX only, bounded CPU/memory and reduced capabilities. Only Admin's group can read the root-owned snapshot. |
 | Mutation service | Unix socket owned by Admin, mode 0600. The separate root helper accepts only typed config read, apply and rollback. Nginx command paths and arguments are fixed. |
 | Credentials | PBKDF2-SHA256, 600,000 rounds for new records, password hashing concurrency limit, five-attempt per-address limit, expiring bounded sessions. |
 
@@ -17,6 +18,10 @@ Nginx authenticates the TLS peer with the system CA file and configured origin n
 Settings and backups are root-only. The Admin password is user-owned mode 0600 inside a 0700 state directory. The Linux unit does not run the web server as root. Cache bypass uses request credentials, query strings and ranges, and the upstream's response caching headers remain effective.
 
 The relay pins the Gorilla WebSocket fix for [GO-2026-6278](https://pkg.go.dev/vuln/GO-2026-6278). The Go dependency checksum is generated from the exact Git tree. CI resolves modules and scans the finalized dependency set.
+
+## Management reachability
+
+Fresh installations only select an unambiguous RFC1918 prefix carried by the default IPv4 interface. The initial prefix and device are pinned. Admin binds the specific assigned address and checks the socket peer CIDR on each request. Forwarding headers have no authority. L3 firewalls and access VLANs remain responsible for preventing other networks from reaching the listener. HTTP sessions and credentials rely on the trusted-LAN boundary. Use HTTPS or a loopback SSH tunnel across networks outside that boundary.
 
 ## Operations evidence
 

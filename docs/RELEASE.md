@@ -1,5 +1,12 @@
 # V2.0.0 release preparation
 
+## rc.3 changes
+
+- Separates diagnostics from Config Helper and uses server-clock freshness.
+- Replaces the console sidebar with a full-width Graphite toolbar and compact status panels.
+- Enables direct management on a uniquely identified trusted IPv4 subnet for fresh installs, with the original access policy retained on upgrade.
+- Adds explicit, signed nginx.org dependency preparation for Jammy and an official-image guest qualification job.
+
 ## Changes since the PR #8 site candidate
 
 The rc.2 candidate ships only the supported Go runtime, Nginx configuration and
@@ -22,8 +29,8 @@ and the [site acceptance checklist](PREPRODUCTION-SITE-CHECKLIST.md).
 ## Prepare assets
 
 The Linux release preparation workflow builds and validates a pair of artifacts
-on a pull request, using `v2.0.0-rc.2` as the default package version in the
-retirement branch. For a manual run select the approved source ref and pass the
+on a pull request, using `v2.0.0-rc.3` as the default package version in the
+rc.3 branch. For a manual run select the approved source ref and pass the
 expected full Tree SHA and
 `v2.0.0-rc.N` or `v2.0.0`. The workflow has read-only GitHub contents permissions
 and publishes run Artifacts.
@@ -58,6 +65,7 @@ required.
 | `bash tests/qualification/build-baselines.sh original` | Source-bound builds in `original-dist/` |
 | `bash tests/qualification/build-baselines.sh prior` | Source-bound builds in `prior-dist/` |
 | `bash tests/qualification/build-baselines.sh rc1` | Merged-main rc.1 in `rc1-dist/`, with build parameters and hashes |
+| `bash tests/qualification/build-baselines.sh rc2` | Exact merged rc.2 in `rc2-dist/`, independently of the [rc.2 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.2) |
 
 Historical V2 builds use detached worktrees and the corresponding commit's
 original release builder. Archive `BASELINE.txt` and `SHA256SUMS` with any

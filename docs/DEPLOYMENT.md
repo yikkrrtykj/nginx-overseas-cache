@@ -1,19 +1,19 @@
 # Installation, upgrade and recovery
 
-Use a disposable Ubuntu 24.04 or 26.04 host to verify the release first. An operator installs the package on the target host after approving the exact release, its backup scope and the cutover window.
+Use a disposable Ubuntu host to verify the exact release first. See the README for the current support and qualification matrix. An operator installs the package on the target host after approving the exact release, its backup scope and the cutover window.
 
 V2 is the supported fresh install. Production uses Ubuntu Nginx, systemd, CA
 certificates, the standard system commands checked by Preflight, and four
 packaged Go binaries. Python, Python venvs, Go, Node and npm are unnecessary on
 a fresh V2 target. Hosts that may roll back to V1 must retain the already
 installed V1 service assets, its Python environment and the protected first
-pre-V2 snapshot. An rc.2 archive contains the V2 runtime and restores V1 using
+pre-V2 snapshot. A V2 archive contains the V2 runtime and restores V1 using
 those existing site assets.
 
 1. Install the Ubuntu Nginx and ca-certificates packages. Renderer cookie rewriting requires Nginx 1.19.3 or newer (the stock Ubuntu 22.04 Nginx 1.18 lacks this directive). Ensure systemd is running.
 2. Copy the tarball for Linux amd64 or arm64 and `SHA256SUMS`. Verify it with `sha256sum -c --ignore-missing SHA256SUMS`.
 3. Unpack and run `sudo bash scripts/install-admin.sh` from the package directory. For a fresh host supply a password at the terminal prompt. Operations retain the original V1 settings, legacy runtime files, cache directory and password record.
-4. Forward Admin through SSH for the default local binding, or configure the Admin environment file. On V1 upgrades the generated ACL preserves the management networks and adds `127.0.0.1/32` for the loopback listener. Confirm uptime, TLS, read-only diagnostics and Nginx state before changing renderer settings.
+4. Use the Management URL, Renderer URL and username printed after health checks. On a fresh install, Admin uses the uniquely identified RFC1918 interface and its real prefix when a single private interface also carries the default IPv4 route. It also listens on loopback. Multiple candidates prompt for explicit selection in an interactive terminal and otherwise fall back to loopback. Use `install --lan-interface=DEVICE` or `install --loopback` to specify the policy. V2 upgrades preserve the installed Admin environment. V1 upgrades preserve its saved ACL plus loopback access.
 
 | File | Purpose |
 |---|---|
@@ -26,7 +26,11 @@ those existing site assets.
 | `/var/log/overseas-cache/traffic.log` | Safe route counts used by the UI |
 | `/var/cache/nginx/web_cache` | Original cache storage |
 
-For TLS use `OVERSEAS_ADMIN_HOST` with the desired IP, `OVERSEAS_ADMIN_ALLOWED_NETWORKS` with allowed CIDRs, and `OVERSEAS_ADMIN_TLS_CERT` / `OVERSEAS_ADMIN_TLS_KEY` with files readable by the Admin service account. Configure `OVERSEAS_ADMIN_ALLOWED_HOSTS` for a DNS name on the certificate. Direct HTTP outside loopback requires `OVERSEAS_ADMIN_ALLOW_HTTP=yes` and trusted management VLAN reachability.
+On Ubuntu 22.04, stock Nginx 1.18 cannot rewrite proxy cookies. If Preflight reports the version block, run `bash scripts/prepare-nginx.sh --plan`, examine the installed package and source, then authorize `sudo bash scripts/prepare-nginx.sh --apply` in the change window. It selects signed nginx.org stable Jammy metadata via a scoped key, records a root-only archive and package plan under `/var/backups/overseas-cache-nginx.*`, and validates the existing and final Nginx config. Stop and review when modules or site-specific layout cannot be safely migrated. The product installer itself does not change APT repositories.
+
+An automatic LAN profile pins the interface and initial CIDR. A replacement IPv4 lease within that prefix is picked up automatically. Loss of the address, an ambiguous lease on the same interface or a new subnet suspends direct LAN access until an operator approves the new network. Use a DHCP reservation or management DNS where possible. For loopback SSH access use `ssh -L 23000:127.0.0.1:23000 operator@server`, then open `http://127.0.0.1:23000/`.
+
+For TLS use `OVERSEAS_ADMIN_HOST` with the desired IP, `OVERSEAS_ADMIN_ALLOWED_NETWORKS` with allowed CIDRs, and `OVERSEAS_ADMIN_TLS_CERT` / `OVERSEAS_ADMIN_TLS_KEY` with files readable by the Admin service account. Configure `OVERSEAS_ADMIN_ALLOWED_HOSTS` for a DNS name on the certificate. Direct HTTP outside loopback requires `OVERSEAS_ADMIN_ALLOW_HTTP=yes` and an explicitly allowed trusted management CIDR. HTTP credentials and sessions are unencrypted. Keep TCP 23000 inside the isolated management VLAN with ingress restrictions. Remove that HTTP flag when deploying authenticated HTTPS.
 
 Fanout knobs include `MAX_CLIENTS`, `MAX_GROUPS`, `MAX_MESSAGE_BYTES`, `MAX_QUEUE_MESSAGES`, `MAX_QUEUE_BYTES`, `MAX_TOTAL_QUEUE_BYTES`, `JOIN_TIMEOUT`, `WRITE_TIMEOUT`, `IDLE_TIMEOUT`, `PING_INTERVAL`, `RECONNECT_MIN`, `RECONNECT_MAX` and `STATUS_INTERVAL`. Duration values use Go duration syntax such as `15s`. Inspect the persisted `status.json` timestamps and loopback metrics before tuning.
 

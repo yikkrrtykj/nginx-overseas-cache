@@ -26,13 +26,7 @@ Public renderer paths are managed by Nginx. Admin and Fanout expose `/metrics` a
 ## `GET /api/v2/diagnostics`
 
 An authenticated local Admin read. The reply contains `diagnostics.schemaVersion`
-(currently 1), `generatedAt`, architecture, installed version and source when
-known, optional host uptime, fixed service state and running-on-disk identity,
-transaction/gate checks and optional cache filesystem totals. Unsupported,
-unavailable and stale states remain explicit. Requests take no parameters (HTTP 400);
-unavailable protected data returns HTTP 503 or UNKNOWN at the affected field.
-This endpoint never returns raw unit output, credentials, arbitrary paths or
-business identifiers.
+(currently 2), `serverTime`, `generatedAt`, optional `ageMs`, and `freshness` with `COLLECTING`, `FRESH`, `STALE`, `UNKNOWN`, `UNAVAILABLE` or `FAIL`. It includes architecture and verified installed build independently of the live sample, optional uptime and cache capacity, and fixed transaction, snapshot and per-service observations. `observedAt` is an individual timestamp and `sampleFailed` marks retention after a failed refresh. `UNVERIFIED` indicates a protected snapshot that has yet to pass a deep comparison. Requests take no parameters (HTTP 400). The authenticated HTTP 200 response carries the diagnostic availability verdict. No raw unit output, credentials, arbitrary paths or business identifiers are returned.
 
 Traffic sample totals (requests, response bytes and cache statuses) cover
 `windowFrom` to `windowThrough`. `sampleBounded` flags log tail truncation.
