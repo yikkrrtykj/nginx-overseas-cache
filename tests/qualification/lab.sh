@@ -389,11 +389,25 @@ echo 'PASS rollback to V1 credentials, ACL, cache, and WS; second upgrade and re
 "$py" tests/qualification/timings.py "$ev"
 
 
+tls_material_retained() {
+    cmp "$tmp/tls/fullchain.expected" /etc/qualification-tls/fullchain.pem
+    cmp "$tmp/tls/admin.key" /etc/qualification-tls/admin.key
+    [[ $(stat -c '%a %U:%G' /etc/qualification-tls/admin.key) == '640 root:overseas-admin' ]]
+}
+
 healthy() {
     nginx -t -q
     local unit
     for unit in nginx ws-fanout overseas-cache-admin overseas-cache-config.socket; do systemctl is-active --quiet "$unit"; done
-    login host http://127.0.0.1:23000 "$tmp/cookies"
+    if [[ ${1:-loopback} == https ]]; then
+        cmp "$tmp/https-env" "$config/admin-v2.env"
+        tls_material_retained
+        login mgmt "$secure" "$tmp/cookies" "${tls[@]}"
+        [[ $(http_code deny "$secure/" "${tls[@]}") == 403 ]]
+        [[ $(http_code biz "$secure/" "${tls[@]}") == 403 ]]
+    else
+        login host http://127.0.0.1:23000 "$tmp/cookies"
+    fi
     cmp "$tmp/v1-settings" "$config/settings.conf"
     cmp "$tmp/v1-password" "$state/admin-password.json"
     [[ $(http_code biz "$data/render") == 200 ]]
@@ -446,6 +460,7 @@ grep -q 'No space left on device' "$ev/fault-enospc.log"
 healthy
 echo 'PASS ENOSPC in installer staging did not alter confirmed runtime'
 # Exercise each historical V2 upgrade independently from the retained V1 snapshot.
+cat "$tmp/tls/admin.crt" "$tmp/tls/intermediate.crt" > "$tmp/tls/fullchain.expected"
 for baseline in original rc1; do
     read -r key baseline_commit baseline_tree baseline_version < <(awk -v key="$baseline" '$1==key' tests/qualification/baselines.tsv)
     [[ $key == "$baseline" && $(git rev-parse --verify "$baseline_commit^{tree}") == "$baseline_tree" ]]
@@ -453,6 +468,7 @@ for baseline in original rc1; do
     (cd "$baseline_dist"; sha256sum --check --strict SHA256SUMS)
     installer rollback
     systemctl show -p ExecStart overseas-cache-admin | grep -F nginx-overseas-cache-admin/server.py >/dev/null
+    tls_material_retained
     installed_fixture=$tmp/$baseline-package
     mkdir "$installed_fixture"
     tar --strip-components=1 -xzf "$baseline_dist/nginx-overseas-cache-$baseline_version-linux-$arch.tar.gz" -C "$installed_fixture"
@@ -462,14 +478,21 @@ for baseline in original rc1; do
         [[ $(/opt/overseas-cache-v2/bin/"$binary" --version 2>&1) == "$baseline_version" ]]
     done
     "$py" tests/qualification/probe.py verify
+    cp "$tmp/https-env" "$config/admin-v2.env"
+    systemctl restart overseas-cache-admin
+    healthy https
     installer
-    healthy
+    healthy https
     for binary in overseas-admin ws-fanout config-helper overseas-ops; do
         [[ $(/opt/overseas-cache-v2/bin/"$binary" --version 2>&1) == "$version" ]]
     done
     "$py" tests/qualification/probe.py verify
-    printf 'PASS %s (%s) to candidate %s with retained state and shared WebSocket frames\n' "$baseline" "$baseline_commit" "$version"
+    printf 'PASS %s (%s) to candidate %s with retained HTTPS certificate, key, ACL, state and shared WebSocket frames\n' \
+        "$baseline" "$baseline_commit" "$version"
 done
+cp "$tmp/loopback-env" "$config/admin-v2.env"
+systemctl restart overseas-cache-admin
+healthy
 
 QUAL_TOKEN="$test_token" browser maintenance http://127.0.0.1:23000
 
