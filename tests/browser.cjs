@@ -82,6 +82,23 @@ async function run() {
     await page.screenshot({ path: path.join(artifact, 'v2-login.png') });
     await login(page, url, oldPassword);
     await whenText(page, '#local-clients', '29');
+    await page.route(url + '/api/v2/diagnostics', route => route.fulfill({json: {ok: true, diagnostics: {
+      schemaVersion: 1, generatedAt: new Date().toISOString(), architecture: 'amd64', installedVersion: 'v2.0.0-rc.2',
+      services: [], checks: [],
+    }}}));
+    await whenText(page, '#diag-build', 'v2.0.0-rc.2');
+    await page.evaluate(() => {
+      const clock = Date.now;
+      Date.now = () => clock() + 90000;
+    });
+    await whenText(page, '#diag-build', 'STALE');
+    await page.evaluate(() => {
+      const skewed = Date.now;
+      Date.now = () => skewed() - 90000;
+    });
+    await whenText(page, '#diag-build', 'v2.0.0-rc.2');
+    console.log('REPRODUCED rc.2 fresh server sample -> STALE with +90s browser skew -> fresh when corrected');
+
     await page.waitForFunction(() => !document.querySelector('#save').disabled);
     assert.equal((await page.request.post(url + '/api/v2/logout', {
       headers: { Origin: 'https://other.invalid' }, data: {},
