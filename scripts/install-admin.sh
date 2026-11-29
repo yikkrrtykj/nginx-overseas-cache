@@ -5,7 +5,20 @@ umask 077
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 [[ $EUID == 0 ]] || die 'run as root'
 action=${1:-install}
-case $action in install|rollback|uninstall|recover|recover-before-start) ;; *) die 'usage: install-admin.sh [install|rollback|uninstall|recover]';; esac
+choice=auto
+case $action in
+    install)
+        case "${2:-}" in
+            "") ;;
+            --lan-interface=*) choice=${2#*=}; [[ -n $choice && $choice != auto && $choice != loopback ]] || die 'choose a specific interface' ;;
+            --loopback) choice=loopback ;;
+            *) die 'usage: install-admin.sh install [--lan-interface=DEVICE|--loopback]' ;;
+        esac
+        (( $# <= 2 )) || die 'unexpected arguments'
+        ;;
+    rollback|uninstall|recover|recover-before-start) (( $# <= 1 )) || die 'unexpected arguments' ;;
+    *) die 'usage: install-admin.sh [install|rollback|uninstall|recover]' ;;
+esac
 source_dir=$(cd -- "$(dirname -- "$0")/.." && pwd)
 app=/opt/overseas-cache-v2
 etc=/etc/nginx/overseas-cache
@@ -20,7 +33,7 @@ site=/etc/nginx/sites-available/overseas-cache
 enabled=/etc/nginx/sites-enabled/overseas-cache
 lock=$etc/.config.lock
 legacy_lock=/run/overseas-cache-admin.lock
-units=(ws-fanout.service overseas-cache-admin.service overseas-cache-config.service overseas-cache-config.socket)
+units=(ws-fanout.service overseas-cache-admin.service overseas-cache-config.service overseas-cache-config.socket overseas-cache-diagnostics.service)
 paths=("$upstream" "$site" "$enabled" "$etc/settings.conf" "$etc/admin-password.json"
     "$etc/admin-v2.env" "$state_password" "$app"
     /etc/logrotate.d/overseas-cache-v2)
@@ -141,7 +154,7 @@ stop_managed_unit() {
 }
 stop_v2() {
     local unit
-    for unit in overseas-cache-admin.service overseas-cache-config.socket overseas-cache-config.service ws-fanout.service; do
+    for unit in overseas-cache-diagnostics.service overseas-cache-admin.service overseas-cache-config.socket overseas-cache-config.service ws-fanout.service; do
         stop_managed_unit "$unit" || return 1
     done
 }
@@ -204,6 +217,7 @@ restore() {
         # A socket has no MainPID. Close the trial listener before restoring
         # its definition so systemd cannot retain an orphaned socket.
         stop_managed_unit overseas-cache-config.socket || return 1
+        stop_managed_unit overseas-cache-diagnostics.service || return 1
     fi
     for unit in "${units[@]}"; do
         if ! systemctl disable --no-reload "$unit" >/dev/null 2>&1; then
@@ -224,7 +238,7 @@ restore() {
     (( status == 0 )) || return 1
     nginx -t -q >/dev/null 2>&1 || { printf 'Restored Nginx configuration did not validate.\n' >&2; return 1; }
     if [[ $mode == online ]]; then allow_activation || return 1; fi
-    for unit in overseas-cache-config.socket overseas-cache-config.service ws-fanout.service overseas-cache-admin.service; do
+    for unit in overseas-cache-config.socket overseas-cache-config.service ws-fanout.service overseas-cache-admin.service overseas-cache-diagnostics.service; do
         if [[ -f $directory/$unit.active ]]; then
             systemctl reset-failed "$unit" 2>/dev/null || true
             if [[ $mode == boot ]]; then
@@ -490,13 +504,27 @@ if [[ ! -f $etc/admin-v2.env ]]; then
     if [[ -f $etc/admin.env ]]; then
         networks=$(sed -n 's/^OVERSEAS_ADMIN_ALLOWED_NETWORKS=//p' "$etc/admin.env")
     fi
-    {
-        printf 'OVERSEAS_ADMIN_HOST=127.0.0.1\n'
-        # Preserve the V1 management ACL and admit the new loopback listener.
-        if [[ $networks =~ ^[0-9a-fA-F:./,[:space:]]+$ ]]; then
-            printf 'OVERSEAS_ADMIN_ALLOWED_NETWORKS=%s,127.0.0.1/32\n' "$networks"
+    if [[ $existing == fresh ]]; then
+        if ! "$app/bin/overseas-ops" management-env "$choice" > "$workspace/env"; then
+            [[ $choice == auto ]] || die 'selected management interface is unavailable or ambiguous'
+            choice=loopback
+            if [[ -t 0 ]]; then
+                "$app/bin/overseas-ops" management-candidates
+                read -r -p 'Private management interface (Enter keeps loopback): ' choice
+                choice=${choice:-loopback}
+            fi
+            "$app/bin/overseas-ops" management-env "$choice" > "$workspace/env" ||
+                die 'selected management interface is unavailable or ambiguous'
         fi
-    } > "$workspace/env"
+    else
+        {
+            printf 'OVERSEAS_ADMIN_HOST=127.0.0.1\n'
+            # Preserve the V1 management ACL without adding direct LAN access.
+            if [[ $networks =~ ^[a-fA-F0-9.:/,[:space:]]+$ ]]; then
+                printf 'OVERSEAS_ADMIN_ALLOWED_NETWORKS=%s,127.0.0.1/32\n' "$networks"
+            fi
+        } > "$workspace/env"
+    fi
     install_atomic "$workspace/env" "$etc/admin-v2.env" 0600
 fi
 install_atomic "$workspace/settings" "$etc/settings.conf" 0600
@@ -528,9 +556,9 @@ nginx -t -q >/dev/null 2>&1 || die 'Nginx validation failed before service activ
 printf 'Install phase: trial service activation and health checks.\n'
 allow_activation
 systemctl reset-failed ws-fanout.service overseas-cache-admin.service 2>/dev/null || true
-systemctl enable --now ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service >/dev/null
+systemctl enable --now ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service overseas-cache-diagnostics.service >/dev/null
 nginx_reload || die 'Nginx validation or reload failed'
-for service in ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service; do
+for service in ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service overseas-cache-diagnostics.service; do
     systemctl is-active --quiet "$service" || die "unit failed to start: $service"
 done
 if command -v curl >/dev/null; then
@@ -543,5 +571,8 @@ if command -v curl >/dev/null; then
 fi
 if [[ ! -e $history/original ]]; then ln -s -- "$(basename "$snapshot")" "$history/original"; fi
 finish_pending
-printf 'V2 installed (%s). Default management address: http://127.0.0.1:23000.\n' "$("$app/bin/overseas-ops" --version)"
+printf 'V2 installed (%s).\n' "$("$app/bin/overseas-ops" --version)"
+"$app/bin/overseas-ops" management-summary || printf 'Review the current management listener configuration.\n'
+username=$(runuser -u overseas-admin -- "$app/bin/overseas-admin" --username-from-record "$state_password" 2>&1) || username='see existing Admin configuration'
+printf 'Admin username: %s\n' "$username"
 printf 'Read-only health report: %s/bin/overseas-ops doctor\n' "$app"

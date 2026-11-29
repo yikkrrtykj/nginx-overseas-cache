@@ -5,7 +5,7 @@ Run the checks with the exact Linux package extracted alongside its archive and 
 `/opt/overseas-cache-v2/bin/overseas-ops`.
 
 ```sh
-./bin/overseas-ops preflight --archive ../nginx-overseas-cache-v2.0.0-rc.2-linux-amd64.tar.gz --checksums ../SHA256SUMS --json
+./bin/overseas-ops preflight --archive ../nginx-overseas-cache-v2.0.0-rc.3-linux-amd64.tar.gz --checksums ../SHA256SUMS --json
 sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep --json
 sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --bundle ./doctor.json
 ```
@@ -21,11 +21,11 @@ metadata and service results.
 
 | Check | Evidence and limits |
 |---|---|
-| Platform | Ubuntu 24.04 or 26.04, Linux amd64 or arm64. Verify Nginx build flags, systemd and required system commands. |
+| Platform | See the README for currently qualified Ubuntu baselines on Linux amd64 and arm64. Verify Nginx build flags, systemd and required system commands. |
 | Package | SHA256 of the specified native archive matches the supplied manifest. Obtain the manifest and Artifact provenance independently of the host. |
 | Targets and disk | Protected root-owned directory roots, minimum 64 MiB free on each target. Size snapshots and caches for the actual deployment. |
 | V1/V2 | Versioned release provenance in `build.json`, local Renderer directive shape, known listener ports and observed owners. Older V2 packages without the manifest have UNKNOWN version in the report. |
-| Management | Known Admin environment assignments, explicit non-loopback ACL and TLS, and protected certificate/key file metadata. Confirm the effective site configuration when systemd overrides are present. Do not share key paths or certificate contents. |
+| Management | Known Admin environment assignments, explicit non-loopback ACL plus TLS or trusted HTTP opt-in, and protected certificate/key file metadata. Confirm the effective site configuration when systemd overrides are present. Do not share key paths or certificate contents. |
 | Deployment journals | Observe pending install and config entries and the original snapshot. A pending transaction is a blocker. `--deep` compares sealed snapshot contents without exporting the archive. |
 | Recovery | Observe root-owned gate files and systemd Requires/After. A missing or degraded gate needs the installation/recovery runbook. |
 | Doctor | Fixed services, last systemd Result, PID/RSS/CPU time/FDs, release-vs-running binary identity, typed Fanout counters and freshness, cache volume. Cache byte measurement is bounded and requires `--deep`. |
@@ -37,6 +37,14 @@ It contains versioned typed state and fixed diagnostic messages. Passwords, toke
 cookies, keys, business frames, raw journal lines and upstream URLs are outside
 the schema. Provide only the bundle if support needs an attachment. Examine any
 manual journal or process output locally and redact it separately.
+
+## Console sampling
+
+System identity stays visible during collector outages. Use the server sample time, section age and last-record markers when one source is slow. A missing first sample shows collecting during initialization, then unavailable. Stale data remains visible with an age marker. A valid failed check is distinct from an unreadable check. Snapshot presence, seal verification and a failing check have separate labels. An operator can run `doctor --deep` for large snapshots that exceed the automatic verification limit (32 MiB or 4,096 entries).
+
+Doctor checks which process owns the approved LAN listener. If the configured address is present but the port is unavailable, installation prints the loopback URL and the Admin journal records the bind error. Resolve the conflict and verify the printed policy from the approved network.
+
+Sampler health is available with `systemctl status overseas-cache-diagnostics` and `journalctl -u overseas-cache-diagnostics`. Config Helper is socket-activated and can normally be inactive. Sampler service memory is bounded to 64 MiB with a 20% CPU limit.
 
 ## Responding to service failures
 

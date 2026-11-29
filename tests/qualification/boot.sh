@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 release=$1
-case $release in 24.04|26.04) ;; *) exit 2 ;; esac
+case $release in 22.04|24.04|26.04) ;; *) exit 2 ;; esac
 root=$PWD
 ev=$root/artifacts/boot
 mkdir -p "$ev"
@@ -23,7 +23,7 @@ trap 'printf "Boot lab failed at line %s\n" "$LINENO"' ERR
 ( cd legacy-dist; sha256sum --check --strict SHA256SUMS ) | tee "$ev/legacy-checksums.txt"
 cd "$tmp"
 image=ubuntu-$release-server-cloudimg-amd64.img
-case "$release" in 24.04) series=noble;; 26.04) series=resolute;; esac
+case "$release" in 22.04) series=jammy;; 24.04) series=noble;; 26.04) series=resolute;; esac
 url=https://cloud-images.ubuntu.com/releases/$series/release
 for file in SHA256SUMS SHA256SUMS.gpg "$image"; do
     curl --fail --location --silent --show-error --retry 3 --max-time 420 --output "$file" "$url/$file"
@@ -96,13 +96,28 @@ legacy=nginx-overseas-cache-8eaeb2aa8d8b-linux-amd64
 tar -xOzf "$root/legacy-dist/$legacy.tar.gz" "$legacy/bin/config-helper" > legacy-config-helper
 cp "$root/tests/qualification/boot-guest.sh" guest.sh
 cp "$root/tests/origin_fixture.py" origin.py
-scp "${opts[@]}" -P 24231 v1.tar v2.tar.gz legacy-config-helper guest.sh origin.py qualification@127.0.0.1:
+inputs=(v1.tar v2.tar.gz legacy-config-helper guest.sh origin.py)
+if [[ $release == 22.04 ]]; then
+    (cd "$root/rc2-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc2-checksums.txt"
+    cp "$root/rc2-dist/nginx-overseas-cache-v2.0.0-rc.2-linux-amd64.tar.gz" rc2.tar.gz
+    inputs+=(rc2.tar.gz)
+fi
+scp "${opts[@]}" -P 24231 "${inputs[@]}" qualification@127.0.0.1:
 run() {
     local label=${2:-$1}
     printf 'Guest %s stage %s\n' "$release" "$label"
-    timeout --kill-after=8s 150s ssh "${opts[@]}" -p 24231 qualification@127.0.0.1 \
+    timeout --kill-after=8s 360s ssh "${opts[@]}" -p 24231 qualification@127.0.0.1 \
         "sudo bash /home/qualification/guest.sh $1" 2>&1 | tee "$ev/$label.log"
 }
+run prepare
+run origin
+if [[ $release == 22.04 ]]; then
+    run jammy-preparation
+    run fresh-lan
+    reboot_guest
+    run fresh-lan-reboot
+    run fresh-lan-uninstall
+fi
 run provision
 reboot_guest
 run normal-reboot || normal_failed=1
@@ -146,6 +161,7 @@ run check-interrupt after-reset-during-recovery
 run committed-rollback
 reboot_guest
 run check-interrupt after-rollback-reboot
+if [[ $release == 22.04 ]]; then run rc2-upgrade; fi
 run committed-uninstall
 reboot_guest
 run check-interrupt after-uninstall-reboot

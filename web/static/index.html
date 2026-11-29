@@ -9,22 +9,10 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主内容</a>
-<div class="layout">
-  <aside class="rail">
-    <a class="brand" href="#overview"><svg width="24" height="24" aria-hidden="true"><use href="/assets/icons.svg#network"></use></svg><div>Overseas Cache<span>运维控制台</span></div></a>
-    <nav aria-label="控制台">
-      <a href="#overview" aria-current="location"><svg aria-hidden="true"><use href="/assets/icons.svg#activity"></use></svg>运行概览</a>
-      <a href="#connections"><svg aria-hidden="true"><use href="/assets/icons.svg#network"></use></svg>共享连接</a>
-      <a href="#traffic"><svg aria-hidden="true"><use href="/assets/icons.svg#database"></use></svg>缓存与流量</a>
-      <a href="#configuration"><svg aria-hidden="true"><use href="/assets/icons.svg#settings"></use></svg>上游配置</a>
-      <a href="#diagnostics"><svg aria-hidden="true"><use href="/assets/icons.svg#terminal"></use></svg>诊断</a>
-    </nav>
-    <div class="rail-footer"><button id="password-open" class="quiet" type="button">修改密码</button><button id="logout" class="quiet" type="button">退出登录</button></div>
-  </aside>
-  <main id="main">
+<main id="main">
     <header class="top" id="overview">
-      <div><h1>运行概览</h1><p>WebSocket 共享连接与 Nginx 缓存</p></div>
-      <div class="top-actions"><span id="status-badge" class="status" data-tone="loading">读取中</span><button id="refresh" type="button" class="quiet" aria-label="刷新运行数据"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh"></use></svg>刷新</button></div>
+      <div><h1>Overseas Cache</h1><p id="header-build">读取版本…</p></div>
+      <div class="top-actions"><span id="status-badge" class="status" data-tone="loading">读取中</span><button id="refresh" type="button" class="quiet" aria-label="刷新运行数据"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh"></use></svg>刷新</button><button id="password-open" class="quiet" type="button">修改密码</button><button id="logout" class="quiet" type="button">退出登录</button></div>
     </header>
     <div class="dashboard">
       <section aria-label="连接指标" class="metrics" id="metrics" aria-busy="true">
@@ -53,15 +41,15 @@
           <div id="cache-counts" class="data-list"><p class="empty">正在读取访问日志…</p></div>
         </section>
         <section id="diagnostics" class="panel" aria-labelledby="diagnostics-title">
-          <div class="section-head"><div><h2 id="diagnostics-title">诊断</h2><p>运行状态与近期异常</p></div></div>
-          <dl class="data-list">
-            <div><dt>安装版本</dt><dd id="diag-build">UNKNOWN</dd></div>
-            <div><dt>宿主架构 / 运行时间</dt><dd id="diag-host">UNKNOWN</dd></div>
-            <div><dt>Recovery Gate</dt><dd id="diag-gate">UNKNOWN</dd></div>
-            <div><dt>安装 / 配置事务</dt><dd id="diag-pending">UNKNOWN</dd></div>
-            <div><dt>回滚快照</dt><dd id="diag-snapshot">UNKNOWN</dd></div>
-            <div><dt>缓存卷可用 / 总量</dt><dd id="diag-cache">UNKNOWN</dd></div>
-            <div><dt>系统采样时间</dt><dd id="diag-time">UNKNOWN</dd></div>
+          <div class="section-head"><div><h2 id="diagnostics-title">系统诊断</h2></div><span class="status" id="diag-freshness" data-tone="loading" role="status">正在采集</span></div>
+          <dl class="data-list diag-list">
+            <div><dt>安装版本</dt><dd id="diag-build">正在采集</dd></div>
+            <div><dt>宿主架构 / 运行时间</dt><dd id="diag-host">正在采集</dd></div>
+            <div><dt>Recovery Gate</dt><dd id="diag-gate">正在采集</dd></div>
+            <div><dt>安装 / 配置事务</dt><dd id="diag-pending">正在采集</dd></div>
+            <div><dt>回滚快照</dt><dd id="diag-snapshot">正在采集</dd></div>
+            <div><dt>缓存卷可用 / 总量</dt><dd id="diag-cache">正在采集</dd></div>
+            <div><dt>系统采样时间</dt><dd id="diag-time">正在采集</dd></div>
             <div><dt>Admin API</dt><dd id="diag-admin">等待响应</dd></div>
             <div><dt>Nginx 流量证据</dt><dd id="diag-nginx">—</dd></div>
             <div><dt>Fanout 运行时间</dt><dd id="uptime">—</dd></div>
@@ -70,7 +58,7 @@
             <div><dt>发送队列溢出</dt><dd id="overflows">—</dd></div>
             <div><dt>Go 协程</dt><dd id="goroutines">—</dd></div>
           </dl>
-          <dl class="data-list" id="diag-services"></dl>
+          <dl class="data-list diag-list" id="diag-services"></dl>
         </section>
       </div>
       <section id="configuration" class="panel" aria-labelledby="config-title">
@@ -104,8 +92,7 @@
         </form>
       </section>
     </div>
-  </main>
-</div>
+</main>
 <dialog id="confirm" aria-labelledby="confirm-title"><form method="dialog">
   <h2 id="confirm-title">确认变更</h2><div id="diff" class="data-list"></div>
   <div class="form-actions"><button class="quiet" value="cancel" autofocus>取消</button><button class="primary" value="confirm">确认应用</button></div>

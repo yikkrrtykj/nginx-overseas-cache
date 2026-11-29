@@ -176,7 +176,7 @@ dynamic() {
 }
 phase() { printf '%s,%s\n' "$1" "$(python3 -c 'import time; print(time.monotonic_ns())')" | tee -a "$ev/phases.csv"; }
 browser() {
-    QUAL_PASSWORD="$test_password" node tests/qualification/browser.cjs "$1" "$2" "$ev" "${@:3}"
+    QUAL_PASSWORD="$test_password" node tests/qualification/browser.cts "$1" "$2" "$ev" "${@:3}"
 }
 login mgmt http://10.84.71.1:23000 "$tmp/cookies"
 [[ $(http_code deny http://10.84.71.1:23000/) == 403 ]]
@@ -189,7 +189,7 @@ find "$cache" -type f -printf '%P %i\n' | sort > "$ev/v1-cache-inodes.txt"
 [[ -s $ev/v1-cache-inodes.txt ]]
 capture v1
 ns_ip qual-mgmt env QUAL_PASSWORD="$test_password" PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
-    node tests/qualification/browser.cjs v1 http://10.84.71.1:23000 "$ev"
+    node tests/qualification/browser.cts v1 http://10.84.71.1:23000 "$ev"
 echo 'PASS V1 ACL management login, business/unapproved deny, actual cache, distinct dynamic responses, shared WS'
 
 installer() { bash "$package/scripts/install-admin.sh" "$@"; }
@@ -522,9 +522,16 @@ rc=0
 "$ops" doctor --bundle "$tmp/bundle-symlink" >/dev/null || rc=$?
 [[ $rc == 2 ]]
 systemd-analyze verify /etc/systemd/system/overseas-cache-recovery.service /etc/systemd/system/ws-fanout.service \
-    /etc/systemd/system/overseas-cache-admin.service /etc/systemd/system/overseas-cache-config.{service,socket} \
+    /etc/systemd/system/overseas-cache-admin.service /etc/systemd/system/overseas-cache-diagnostics.service /etc/systemd/system/overseas-cache-config.{service,socket} \
     > "$ev/systemd-verify.txt" 2>&1
-echo 'PASS read-only preflight checksum rejection and sanitized Doctor output'
+diagnostics=/run/overseas-cache-diagnostics/status.json
+test "$(stat -c %a:%U:%G "$diagnostics")" = 640:root:overseas-admin
+runuser -u overseas-admin -- test -r "$diagnostics"
+if runuser -u overseas-admin -- test -w "$diagnostics"; then exit 1; fi
+if runuser -u nobody -- test -r "$diagnostics"; then exit 1; fi
+systemctl show overseas-cache-diagnostics.service -p NoNewPrivileges --value | grep -Fx yes
+if grep -F -e "$test_password" -e "$test_token" -- "$diagnostics"; then exit 1; fi
+echo 'PASS read-only preflight checksum rejection, protected diagnostics and sanitized Doctor output'
 
 (
     # Make the socket deadline observable within a bounded CI fault window.

@@ -20,7 +20,7 @@ type Options struct {
 }
 
 func (r *Report) add(id string, state State, msg, action string) {
-	r.Checks = append(r.Checks, Check{id, state, msg, action})
+	r.Checks = append(r.Checks, Check{ID: id, State: state, Message: msg, Action: action})
 }
 
 func (r Report) Failed() bool {

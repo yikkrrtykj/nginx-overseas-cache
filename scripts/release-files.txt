@@ -10,6 +10,8 @@ bin/overseas-admin
 bin/overseas-ops
 bin/ws-fanout
 build.json
+docs/screenshots/rc3-desktop.png
+docs/screenshots/rc3-mobile.png
 licenses/go-runtime.txt
 licenses/gorilla-websocket.txt
 licenses/x-net-patents.txt
@@ -23,9 +25,11 @@ sbom.cdx.json
 scripts/change-upstreams.sh
 scripts/install-admin.sh
 scripts/install-ws-fanout.sh
+scripts/prepare-nginx.sh
 systemd/v2/overseas-cache-admin.service
 systemd/v2/overseas-cache-config.service
 systemd/v2/overseas-cache-config.socket
+systemd/v2/overseas-cache-diagnostics.service
 systemd/v2/overseas-cache-recovery.service
 systemd/v2/recovery.conf
 systemd/v2/ws-fanout.service

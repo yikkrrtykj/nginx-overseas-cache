@@ -1,12 +1,24 @@
+export interface DiagnosticPoint {
+  id: string;
+  state: string;
+  observedAt?: string;
+  sampleFailed?: boolean;
+}
+
 export interface Diagnostics {
   schemaVersion: number;
   generatedAt: string;
+  serverTime: string;
+  freshness: string;
+  ageMs?: number;
+  cacheAt?: string;
+  cacheFailed?: boolean;
   architecture: string;
   installedVersion?: string;
   installedCommit?: string;
   uptimeSeconds?: number;
-  services: { id: string; state: string; active: string; result?: string; runningMatchesDisk?: boolean }[];
-  checks: { id: string; state: string }[];
+  services: (DiagnosticPoint & { active: string; result?: string; executableIdentity?: 'PASS' | 'FAIL' | 'UNKNOWN'; runningMatchesDisk?: boolean })[] | null;
+  checks: DiagnosticPoint[] | null;
   cacheVolume?: { filesystemBytes: number; filesystemAvailableBytes: number };
 }
 

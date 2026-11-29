@@ -1,4 +1,4 @@
-import { request, type Diagnostics, type Group, type State, type Status, type Traffic } from './api.js';
+import { request, type DiagnosticPoint, type Diagnostics, type Group, type State, type Status, type Traffic } from './api.js';
 import { button, description, dialog, element, message, node, state, write } from './components.js';
 import { initializeConfiguration } from './configuration.js';
 
@@ -6,6 +6,8 @@ const dashes = '—';
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 const cacheKeys = ['HIT', 'MISS', 'BYPASS', 'STALE', 'EXPIRED', 'UPDATING', 'REVALIDATED'];
 let updating = false;
+let lastDiagnostics: Diagnostics | undefined;
+let lastReceipt = 0;
 
 function timeLabel(value: string | undefined): string {
   if (!value || value.startsWith('0001-')) return dashes;
@@ -139,31 +141,72 @@ function renderTrend(points: Traffic['points']): void {
     return column;
   }));
 }
+const diagnosticLabels: Record<string, string> = {
+  COLLECTING: '正在采集', FRESH: '已更新', STALE: '数据过期', UNKNOWN: '状态未知',
+  UNAVAILABLE: '无法读取', FAIL: '检查失败', PASS: '正常', WARN: '需要关注',
+  NOT_APPLICABLE: '不适用', UNVERIFIED: '已存在，尚未深度校验',
+};
+function diagnosticLabel(value: string): string {
+  return diagnosticLabels[value] ?? '状态未知';
+}
 function renderDiagnostics(data?: Diagnostics): void {
-  const age = Date.now() - new Date(data?.generatedAt ?? '').getTime();
-  const fresh = data?.schemaVersion === 1 && age >= -2000 && age <= 20000;
-  const empty = data ? 'STALE' : 'UNAVAILABLE';
-  const current = fresh ? data : undefined;
-  const check = (id: string): string => current?.checks.find(item => item.id === id)?.state ?? (current ? 'UNKNOWN' : empty);
-  const build = current?.installedVersion;
-  const commit = current?.installedCommit?.slice(0, 12);
-  write('diag-build', build ? [build, commit].filter(Boolean).join(' · ') : current ? 'UNKNOWN' : empty);
-  write('diag-host', current ? current.architecture + ' / ' + durationLabel(current.uptimeSeconds) : empty);
-  write('diag-gate', check('recovery-gate'));
+  if (data?.schemaVersion === 2 && (!lastDiagnostics || timeLabel(data.generatedAt) !== dashes)) {
+    lastDiagnostics = data;
+    lastReceipt = performance.now();
+  }
+  const current = lastDiagnostics;
+  const unavailable = data?.schemaVersion !== 2 || timeLabel(data.generatedAt) === dashes;
+  const serverTime = Date.parse(current?.serverTime ?? '') + (performance.now() - lastReceipt);
+  const looksStale = (observedAt: string | undefined, limit: number): boolean =>
+    observedAt !== undefined && serverTime - Date.parse(observedAt) > limit;
+  const pending = current?.freshness === 'COLLECTING' ? 'COLLECTING' : unavailable ? 'UNAVAILABLE' : 'UNKNOWN';
+  const verdict = unavailable && current && timeLabel(current.generatedAt) !== dashes ? 'STALE' :
+    data?.schemaVersion === 2 ? data.freshness : 'UNAVAILABLE';
+  const tone: State = verdict === 'FRESH' ? 'healthy' : verdict === 'FAIL' ? 'error' :
+    verdict === 'COLLECTING' ? 'loading' : verdict === 'STALE' ? 'stale' : 'unknown';
+  state(element('diag-freshness', HTMLElement), tone, diagnosticLabel(verdict));
+  const labelPoint = (item: DiagnosticPoint | undefined, limit: number, detail?: string): string => {
+    if (!item) return diagnosticLabel(pending);
+    const label = detail ?? diagnosticLabel(item.state);
+    if (item.observedAt && (unavailable || item.sampleFailed || looksStale(item.observedAt, limit))) {
+      return '数据过期 · ' + label + ' · ' + timeLabel(item.observedAt);
+    }
+    return label;
+  };
+  const check = (id: string, limit = 20000): string => {
+    const item = current?.checks?.find(candidate => candidate.id === id);
+    const detail = id === 'original-snapshot' && item?.state === 'PASS' ? '完整性校验通过' : undefined;
+    return labelPoint(item, limit, detail);
+  };
+  const build = data?.installedVersion ?? current?.installedVersion;
+  const commit = (data?.installedCommit ?? current?.installedCommit)?.slice(0, 12);
+  const identity = build ? [build, commit].filter(Boolean).join(' · ') : '版本未知';
+  write('header-build', identity);
+  write('diag-build', identity);
+  const architecture = data?.architecture ?? current?.architecture;
+  write('diag-host', architecture ? architecture + ' / ' + durationLabel(current?.uptimeSeconds) : diagnosticLabel(pending));
+  write('diag-gate', check('recovery-gate', 125000));
   write('diag-pending', check('pending-install') + ' / ' + check('pending-config'));
-  write('diag-snapshot', check('original-snapshot'));
+  write('diag-snapshot', check('original-snapshot', 125000));
   const volume = current?.cacheVolume;
-  write('diag-cache', volume ? byteLabel(volume.filesystemAvailableBytes) + ' / ' + byteLabel(volume.filesystemBytes) : current ? 'UNKNOWN' : empty);
-  write('diag-time', current ? timeLabel(current.generatedAt) : empty);
+  const cacheLabel = volume ? byteLabel(volume.filesystemAvailableBytes) + ' / ' + byteLabel(volume.filesystemBytes) : diagnosticLabel(pending);
+  const oldVolume = current?.cacheAt && (unavailable || current.cacheFailed || looksStale(current.cacheAt, 20000));
+  write('diag-cache', oldVolume ? cacheLabel + ' · 数据过期 · ' + timeLabel(current.cacheAt) : cacheLabel);
+  write('diag-time', timeLabel(current?.generatedAt));
   const labels: Record<string, string> = {
     nginx: 'Nginx', fanout: 'Fanout', admin: 'Admin', 'config-helper': 'Config Helper',
-    'config-socket': 'Config Socket', recovery: 'Recovery Service',
+    'config-socket': 'Config Socket', recovery: 'Recovery Service', diagnostics: '诊断采集',
   };
-  const services = current?.services ?? [];
-  element('diag-services', HTMLElement).replaceChildren(...services.map(item => description(
-    labels[item.id] ?? 'Service',
-    item.active + (item.runningMatchesDisk === false ? ' · 运行版本不一致' : item.result && item.result !== 'success' && item.result !== 'unknown' ? ' · ' + item.result : ''),
-  )));
+  const activeLabels: Record<string, string> = {
+    active: '运行中', inactive: '未运行', failed: '运行失败', activating: '启动中',
+    deactivating: '停止中', reloading: '重载中',
+  };
+  element('diag-services', HTMLElement).replaceChildren(...(current?.services ?? []).map(item => {
+    let detail = activeLabels[item.active] ?? diagnosticLabel(item.state);
+    if (item.runningMatchesDisk === false) detail = '运行版本不一致';
+    if (item.executableIdentity === 'UNKNOWN') detail += ' · 运行版本未验证';
+    return description(labels[item.id] ?? item.id, labelPoint(item, 20000, detail));
+  }));
 }
 async function poll(): Promise<void> {
   if (updating) return;
@@ -187,17 +230,11 @@ async function poll(): Promise<void> {
     refresh.disabled = false;
   }
 }
-function highlight(): void {
-  const links = document.querySelectorAll<HTMLAnchorElement>('nav a');
-  for (const link of links) {
-    if (link.hash === (location.hash || '#overview')) link.setAttribute('aria-current', 'location');
-    else link.removeAttribute('aria-current');
-  }
-}
-window.addEventListener('hashchange', highlight);
-highlight();
 button('refresh').addEventListener('click', () => void poll());
 void poll();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void poll();
+});
 window.setInterval(() => {
   if (document.visibilityState === 'visible') void poll();
 }, 3000);

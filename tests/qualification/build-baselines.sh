@@ -17,7 +17,7 @@ fi
 
 scratch=$(mktemp -d)
 cleanup() {
-    for name in original prior rc1; do
+    for name in original prior rc1 rc2; do
         if [[ -d $scratch/$name ]]; then git -C "$repo" worktree remove --force "$scratch/$name"; fi
     done
     rmdir "$scratch"
@@ -45,6 +45,7 @@ case "${1:-both}" in
     original) build original ;;
     prior) build prior ;;
     rc1) build rc1 ;;
+    rc2) build rc2 ;;
     both) build original; build prior ;;
     *) exit 2 ;;
 esac

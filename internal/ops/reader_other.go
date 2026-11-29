@@ -2,8 +2,8 @@
 
 package ops
 
-import "errors"
+import "time"
 
-func ReadConsole() (ConsoleReport, error) {
-	return ConsoleReport{}, errors.New("host diagnostics unavailable on this platform")
+func ConsoleView(now, _ time.Time, architecture string) ConsoleReport {
+	return ConsoleReport{Schema: 2, ServerTime: now, Architecture: architecture, Freshness: "UNAVAILABLE"}
 }

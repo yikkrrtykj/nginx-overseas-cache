@@ -9,7 +9,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/admin"
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/configstore"
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/management"
 	"github.com/yikkrrtykj/nginx-overseas-cache/web"
 )
 
@@ -56,10 +56,19 @@ func main() {
 	key := flag.String("tls-key", env("OVERSEAS_ADMIN_TLS_KEY", ""), "TLS key path")
 	printVersion := flag.Bool("version", false, "print build version")
 	initPassword := flag.String("init-password-file", "", "read password from stdin")
+	readUsername := flag.String("username-from-record", "", "print only the username from a protected password record")
 	username := flag.String("username", "admin", "username for initialization")
 	flag.Parse()
 	if *printVersion {
 		println(version)
+		return
+	}
+	if *readUsername != "" {
+		name, err := admin.PasswordUsername(*readUsername)
+		if err != nil {
+			log.Fatal("unable to read Admin username")
+		}
+		println(name)
 		return
 	}
 	if *initPassword != "" {
@@ -72,15 +81,16 @@ func main() {
 		}
 		return
 	}
-	ip, err := netip.ParseAddr(*host)
-	if err != nil || *port < 1 || *port > 65535 {
-		log.Fatal("invalid management listen address")
+	policy := management.Policy{
+		Host: *host, Networks: env("OVERSEAS_ADMIN_ALLOWED_NETWORKS", management.DefaultNetworks),
+		HTTP: env("OVERSEAS_ADMIN_ALLOW_HTTP", ""), Certificate: *cert, Key: *key,
+		Interface: env("OVERSEAS_ADMIN_LAN_INTERFACE", ""), Subnet: env("OVERSEAS_ADMIN_LAN_SUBNET", ""),
 	}
-	if (*cert == "") != (*key == "") {
-		log.Fatal("configure both TLS certificate and key")
+	if *port < 1 || *port > 65535 {
+		log.Fatal("invalid management port")
 	}
-	if *cert == "" && !ip.IsLoopback() && env("OVERSEAS_ADMIN_ALLOW_HTTP", "") != "yes" {
-		log.Fatal("non-loopback Admin requires TLS or explicit trusted LAN HTTP mode")
+	if err := policy.Validate(); err != nil {
+		log.Fatal(err)
 	}
 
 	handler, err := admin.New(admin.Options{
@@ -88,7 +98,7 @@ func main() {
 		StatusFile:      env("OVERSEAS_FANOUT_STATUS", "/run/ws-fanout/status.json"),
 		TrafficFile:     env("OVERSEAS_TRAFFIC_LOG", "/var/log/overseas-cache/traffic.log"),
 		AllowedHosts:    env("OVERSEAS_ADMIN_ALLOWED_HOSTS", ""),
-		AllowedNetworks: env("OVERSEAS_ADMIN_ALLOWED_NETWORKS", admin.DefaultNetworks),
+		AllowedNetworks: policy.Networks,
 		Config:          configstore.NewClient(env("OVERSEAS_CONFIG_SOCKET", "/run/overseas-cache-config.sock")),
 		Assets:          web.Assets(),
 		NginxHealth:     nginxHealth,
@@ -104,6 +114,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	exited := make(chan error, 1)
+	if policy.Interface != "" {
+		go watchLAN(ctx, server, policy, *port)
+	}
 	go func() {
 		if *cert != "" {
 			exited <- server.ListenAndServeTLS(*cert, *key)

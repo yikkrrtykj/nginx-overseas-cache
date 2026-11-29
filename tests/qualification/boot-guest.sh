@@ -38,19 +38,68 @@ setup_v1() {
 }
 
 case "$1" in
-provision)
+prepare)
     cat /etc/os-release
     uname -a
     install --version | head -n 1
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -q
-    apt-get install -y nginx python3-venv
+    apt-get install -y nginx python3-venv curl gnupg jq
     mkdir -p v1 "$package"
     tar -xf v1.tar -C v1
     tar --strip-components=1 -xzf v2.tar.gz -C "$package"
     chmod 0755 v1/admin/server.py
     openssl rand -hex 25 | tr -d '\n' > "$password_file"
     chmod 0600 "$password_file"
+    ;;
+jammy-preparation)
+    nginx -v 2>&1 | grep -F "nginx/1.18.0"
+    code=0
+    "$package/bin/overseas-ops" preflight --json > jammy-stock-preflight.json || code=$?
+    [[ $code != 0 ]]
+    jq -e 'any(.checks[]; (.id | startswith("nginx")) and .state == "FAIL")' jammy-stock-preflight.json
+    printf "# Jammy non-product site sentinel\n" > /etc/nginx/sites-available/qualification-existing-site
+    bash "$package/scripts/prepare-nginx.sh" --plan
+    bash "$package/scripts/prepare-nginx.sh" --apply
+    nginx -t -q
+    grep -Fx "# Jammy non-product site sentinel" /etc/nginx/sites-available/qualification-existing-site
+    "$package/bin/overseas-ops" preflight --json | jq -e '
+        .os == "ubuntu 22.04" and any(.checks[]; .id == "os" and .state == "PASS")
+        and any(.checks[]; .id == "nginx-version" and .state == "PASS")
+        and any(.checks[]; .id == "nginx-modules" and .state == "PASS")
+    '
+    ;;
+fresh-lan)
+    install -d -m 0750 -o root -g www-data /var/cache/nginx
+    mkdir -p "$config"
+    "$package/bin/overseas-admin" --init-password-file "$config/admin-password.json" < "$password_file"
+    product_install
+    grep -Fqx "OVERSEAS_ADMIN_ALLOW_HTTP=yes" "$config/admin-v2.env"
+    ;&
+fresh-lan-reboot)
+    local_login http://127.0.0.1:23000
+    nic=$(sed -n 's/^OVERSEAS_ADMIN_LAN_INTERFACE=//p' "$config/admin-v2.env")
+    cidr=$(sed -n 's/^OVERSEAS_ADMIN_LAN_SUBNET=//p' "$config/admin-v2.env")
+    [[ -n $nic && -n $cidr ]]
+    lan=$(ip -j -4 addr show dev "$nic" | jq -r '.[0].addr_info[0].local')
+    local_login "http://$lan:23000" --interface "$lan"
+    systemctl stop overseas-cache-config.socket overseas-cache-config.service
+    file=/run/overseas-cache-diagnostics/status.json
+    before=$(jq -r .generatedAt "$file")
+    for _ in {1..12}; do
+        [[ $(jq -r .generatedAt "$file") == "$before" ]] || break
+        sleep 1
+    done
+    jq -e --arg prior "$before" '.schemaVersion == 2 and .generatedAt != $prior' "$file"
+    systemctl start overseas-cache-config.socket
+    echo "PASS trusted DHCP LAN and loopback, independent diagnostics updates while Config Helper and socket are stopped"
+    ;;
+fresh-lan-uninstall)
+    product_install uninstall
+    mv "$history" /home/qualification/fresh-install-snapshot
+    rm -f "$config/admin-password.json"
+    ;;
+origin)
     mkdir -p /etc/qual-boot
     printf '%s webcoder.atum.live webcodercdn.atum.live\n' "$origin_ip" >> /etc/hosts
     openssl req -nodes -x509 -newkey rsa:2048 -days 2 -subj '/CN=Qualification Boot Origin' \
@@ -75,6 +124,8 @@ EOF
     systemctl enable --now qual-boot-origin nginx
     install -d -m 0750 -o root -g www-data /var/cache/nginx
     install -d -m 0750 -o www-data -g www-data /var/cache/nginx/web_cache
+    ;;
+provision)
     setup_v1
     [[ $(target_channel) == qualification-boot ]]
     mkdir -p install-observe
@@ -256,6 +307,35 @@ RECOVER
 committed-rollback)
     product_install
     product_install rollback
+    ;;
+rc2-upgrade)
+    mkdir -p historical-rc2
+    tar --strip-components=1 -xzf rc2.tar.gz -C historical-rc2
+    bash historical-rc2/scripts/install-admin.sh
+    [[ $(/opt/overseas-cache-v2/bin/overseas-ops --version) == v2.0.0-rc.2 ]]
+    # Make the operator-owned V2 TLS material and ACL part of this upgrade test.
+    stage_copy=/etc/qual-boot/rc2-admin.env
+    cat > "$stage_copy" <<'ENV'
+OVERSEAS_ADMIN_HOST=10.84.71.1
+OVERSEAS_ADMIN_ALLOWED_NETWORKS=10.84.71.0/24
+OVERSEAS_ADMIN_ALLOWED_HOSTS=admin.qualification.invalid
+OVERSEAS_ADMIN_TLS_CERT=/etc/qual-boot/admin.crt
+OVERSEAS_ADMIN_TLS_KEY=/etc/qual-boot/admin.key
+ENV
+    install -m 0600 "$stage_copy" "$config/admin-v2.env"
+    systemctl restart overseas-cache-admin
+    tls=(--cacert /etc/qual-boot/admin.crt --resolve admin.qualification.invalid:23000:10.84.71.1 --interface 10.84.71.1)
+    local_login https://admin.qualification.invalid:23000 "${tls[@]}"
+    first=$(local_curl -D - -o /dev/null http://127.0.0.1:23333/templates/sample.woff2)
+    grep -Eqi '^x-cache-status: (MISS|HIT)' <<< "$first"
+    before=$(sha256sum "$config/admin-v2.env" "$config/settings.conf" /etc/qual-boot/admin.crt /etc/qual-boot/admin.key)
+    product_install
+    [[ $before == "$(sha256sum "$config/admin-v2.env" "$config/settings.conf" /etc/qual-boot/admin.crt /etc/qual-boot/admin.key)" ]]
+    local_login https://admin.qualification.invalid:23000 "${tls[@]}"
+    second=$(local_curl -D - -o /dev/null http://127.0.0.1:23333/templates/sample.woff2)
+    grep -qi '^x-cache-status: HIT' <<< "$second"
+    [[ $(target_channel) == qualification-boot ]]
+    echo 'PASS exact rc.2 upgrade retains password, configuration, TLS identities, ACL, and cache'
     ;;
 committed-uninstall)
     product_install

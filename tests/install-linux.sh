@@ -70,6 +70,118 @@ initialize "$password"
 install
 check_services
 login "$password"
+
+# The extra links represent a management NIC and an untrusted routed source.
+# The hosted runner's own address, default route and SSH connectivity stay intact.
+sudo ip netns add rc3-admin-peer
+sudo ip link add rc3-admin type veth peer name rc3-peer
+sudo ip link set rc3-peer netns rc3-admin-peer
+sudo ip addr add 172.31.200.1/24 dev rc3-admin
+sudo ip addr add 172.31.201.1/24 dev rc3-admin
+sudo ip link set rc3-admin up
+sudo ip -n rc3-admin-peer addr add 172.31.200.2/24 dev rc3-peer
+sudo ip -n rc3-admin-peer addr add 172.31.201.2/24 dev rc3-peer
+sudo ip -n rc3-admin-peer link set rc3-peer up
+ops=/opt/overseas-cache-v2/bin/overseas-ops
+env_file=/etc/nginx/overseas-cache/admin-v2.env
+if sudo "$ops" management-env auto >/dev/null; then
+    echo 'Automatic selection opened an ambiguous host' >&2; exit 1
+fi
+# Isolate one candidate address on the management interface and reach it from
+# the second subnet through a distinct route and source.
+sudo ip addr del 172.31.201.1/24 dev rc3-admin
+sudo ip route add 172.31.201.2/32 dev rc3-admin
+sudo cp "$env_file" "$tmp/original-admin.env"
+sudo "$ops" management-env rc3-admin | sudo tee "$env_file" >/dev/null
+sudo systemd-run --unit rc3-conflicting-admin-port --quiet /usr/bin/python3 -c \
+    'import socket,time;s=socket.socket();s.bind(("172.31.200.1",23000));s.listen();time.sleep(60)'
+for _ in {1..15}; do
+    if sudo ss -4 -ltnp 'sport = :23000' | grep -F '172.31.200.1:23000' | grep -F python3 >/dev/null; then break; fi
+    sleep 0.2
+done
+sudo ss -4 -ltnp 'sport = :23000' | grep -F '172.31.200.1:23000' | grep -F python3 >/dev/null
+sudo systemctl restart overseas-cache-admin
+check_services
+login "$password"
+sudo "$ops" management-summary > artifacts/install/management-conflict-summary.txt
+grep -Fx 'Management URL: http://127.0.0.1:23000/' artifacts/install/management-conflict-summary.txt
+grep -F 'Management LAN: unavailable;' artifacts/install/management-conflict-summary.txt
+sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'bind trusted LAN Admin at 172\.31\.200\.1:23000'
+sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-listener" and .state=="WARN")'
+sudo systemctl stop rc3-conflicting-admin-port.service
+peer_curl() {
+    sudo ip netns exec rc3-admin-peer curl --noproxy '*' -sS --max-time 2 "$@"
+}
+management=172.31.200.1
+peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$management:23000/login" >/dev/null
+sudo "$ops" management-summary | grep -Fx "Management URL: http://$management:23000/"
+[[ $(peer_curl --interface 172.31.201.2 -o /dev/null -w '%{http_code}' "http://$management:23000/login") == 403 ]]
+login "$password"
+sudo ip addr del 172.31.200.1/24 dev rc3-admin
+sudo ip addr add 172.31.200.3/24 dev rc3-admin
+peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://172.31.200.3:23000/login" >/dev/null
+sudo ip addr del 172.31.200.3/24 dev rc3-admin
+sudo ip addr add 172.31.201.1/24 dev rc3-admin
+sleep 3
+if peer_curl --fail "http://172.31.201.1:23000/login" >/dev/null 2>&1; then
+    echo 'Management accepted an address outside the pinned subnet' >&2; exit 1
+fi
+login "$password"
+sudo cp "$tmp/original-admin.env" "$env_file"
+sudo systemctl restart overseas-cache-admin
+sudo ip netns delete rc3-admin-peer
+check_services
+login "$password"
+echo 'PASS trusted peer, routed deny, ambiguous selection, same-subnet lease change and fallback on subnet change'
+# Delay only the fixed systemctl command inside the sampler sandbox.
+# The host's systemctl executable and the configuration helper are unaffected.
+sampler=overseas-cache-diagnostics.service
+sample=/run/overseas-cache-diagnostics/status.json
+shim=/run/rc3-qualification-systemctl
+dropin=/etc/systemd/system/$sampler.d/rc3-slow-query.conf
+for _ in {1..20}; do
+    if sudo jq -e 'any(.services[]?; .id == "nginx" and .state == "PASS")' "$sample" >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+# Cross-UID executable inspection needs privileges deliberately absent from this unit.
+sudo jq -e '
+    .services as $services |
+    all("admin", "fanout"; . as $id |
+        $services | any(.id == $id and .active == "active" and .state == "WARN"
+            and .executableIdentity == "UNKNOWN" and (has("runningMatchesDisk") | not)))
+' "$sample" > artifacts/install/diagnostics-executable-identity.json
+observed=$(sudo jq -er '.services[] | select(.id == "nginx" and .state=="PASS") | .observedAt' "$sample")
+sudo install -d -m 0755 "$shim" "$(dirname -- "$dropin")"
+sudo install -m 0755 /usr/bin/systemctl "$shim/systemctl-real"
+cat <<'SHIM' | sudo tee "$shim/systemctl" >/dev/null
+#!/bin/bash
+if [[ ${1:-} == --no-pager && ${2:-} == show && ${4:-} == Id ]]; then exec /usr/bin/sleep 7; fi
+exec /run/rc3-qualification-systemctl/systemctl-real "$@"
+SHIM
+sudo chmod 0755 "$shim/systemctl"
+printf '[Service]\nBindReadOnlyPaths=%s/systemctl:/usr/bin/systemctl\n' "$shim" | sudo tee "$dropin" >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl restart "$sampler"
+sleep 23
+sudo jq -e --arg observed "$observed" '
+    any(.services[]?; .id=="nginx" and .state=="PASS" and .observedAt==$observed and .sampleFailed==true)
+    and .cacheAt > $observed
+' "$sample" > artifacts/install/diagnostics-timeout-check.json
+sudo rm -f "$dropin"
+sudo systemctl daemon-reload
+sudo systemctl restart "$sampler"
+for _ in {1..20}; do
+    if sudo jq -e --arg observed "$observed" '
+        any(.services[]?; .id=="nginx" and .state=="PASS" and .observedAt > $observed and .sampleFailed!=true)
+    ' "$sample" >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+sudo jq -e --arg observed "$observed" '
+    any(.services[]?; .id=="nginx" and .state=="PASS" and .observedAt > $observed and .sampleFailed!=true)
+' "$sample" > artifacts/install/diagnostics-recovery-check.json
+systemctl show "$sampler" -p CPUUsageNSec -p MemoryCurrent -p MemoryMax -p CPUQuotaPerSecUSec \
+    > artifacts/install/diagnostics-resource-budget.txt
+echo 'PASS repeated service-query timeouts retained previous evidence, cache continued, sampler recovered'
 # The upstream fixture is deliberately untrusted until its CA is installed.
 [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "http://$data/render") == 502 ]]
 sudo install -m 0644 "$tmp/cert.pem" /usr/local/share/ca-certificates/overseas-fixture.crt

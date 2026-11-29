@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type Server struct {
 	mu                             sync.Mutex
 	apiCount, applyOK, applyFailed uint64
 	apiTime                        time.Duration
+	startedAt                      time.Time
 }
 
 func New(opts Options) (*Server, error) {
@@ -58,7 +60,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Discovery == nil {
 		opts.Discovery = discovery.New(nil)
 	}
-	s := &Server{options: opts, auth: auth, allowedHosts: map[string]bool{}, requests: make(chan struct{}, 64)}
+	s := &Server{options: opts, auth: auth, allowedHosts: map[string]bool{}, requests: make(chan struct{}, 64), startedAt: time.Now()}
 	for _, part := range strings.Split(opts.AllowedNetworks, ",") {
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
 		if err != nil {
@@ -341,11 +343,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, path, session strin
 			failure(w, 400, "系统诊断不接受参数")
 			return
 		}
-		report, err := ops.ReadConsole()
-		if err != nil {
-			failure(w, 503, "系统诊断不可用")
-			return
-		}
+		report := ops.ConsoleView(time.Now(), s.startedAt, runtime.GOARCH)
 		jsonReply(w, 200, map[string]any{"ok": true, "diagnostics": report})
 	case "/api/traffic":
 		traffic := ReadTraffic(s.options.TrafficFile, time.Now())
