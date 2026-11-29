@@ -1,0 +1,148 @@
+name: Archive qualified merged rc.2
+on:
+  push:
+    branches: [codex/verify-v2-rc2-dispatch]
+    paths: ['.github/workflows/archive-v2-rc2.yml']
+permissions: {}
+jobs:
+  archive:
+    if: github.repository == 'yikkrrtykj/nginx-overseas-cache'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '1994eba3caa118f467c6aee594271a90bab33235'
+          persist-credentials: false
+      - name: Verify and preserve exact release bytes and evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo='yikkrrtykj/nginx-overseas-cache'
+          expected='1994eba3caa118f467c6aee594271a90bab33235'
+          tree='fd4b4bbf61db0c7e3bb80045ce81f89f8b4e62a9'
+          candidate='d636d92779df0cd3435735d7b514cd35eae97e8e'
+          version='v2.0.0-rc.2'
+          run_standard=46239173210
+          run_recovery=46239228587
+          run_release=46239230319
+          artifact_id=15300779828
+          digest='afc529a6341d71ffbf073cd2152a5543fb59b8a62d92f864506fc6baa9559fc3'
+          archive_branch="archive/$version"
+          archive_dir="archives/$version"
+          [[ $(git rev-parse HEAD) == "$expected" && $(git rev-parse 'HEAD^{tree}') == "$tree" ]]
+          [[ $(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha) == "$expected" ]]
+          gh api "repos/$repo/pulls/12" |
+            jq -e --arg sha "$expected" --arg head "$candidate" \
+              '.merged == true and .merge_commit_sha == $sha and .head.sha == $head' >/dev/null
+          existing=$(git ls-remote --heads origin "refs/heads/$archive_branch")
+          [[ -z $existing ]]
+          git switch -c "$archive_branch"
+          mkdir -p "$archive_dir"
+          stage=$(mktemp -d)
+          for row in "$run_standard push 8" "$run_recovery workflow_dispatch 6" "$run_release workflow_dispatch 3"; do
+            read -r run event total <<< "$row"
+            gh api "repos/$repo/actions/runs/$run" --jq '{id,name,event,head_sha,head_branch,run_attempt,status,conclusion,html_url}' > "$stage/run.json"
+            gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | {id,name,status,conclusion,html_url}]' > "$stage/jobs.json"
+            jq -e --arg sha "$expected" --arg event "$event" \
+              '.head_sha == $sha and .head_branch == "main" and .event == $event and .conclusion == "success"' "$stage/run.json" >/dev/null
+            jq -e --argjson total "$total" \
+              'length == $total and all(.[]; .conclusion == "success")' "$stage/jobs.json" >/dev/null
+            jq -n --slurpfile run "$stage/run.json" --slurpfile jobs "$stage/jobs.json" \
+              '{run: $run[0], jobs: $jobs[0]}' > "$stage/$run.json"
+          done
+          jq -s '.' "$stage/$run_standard.json" "$stage/$run_recovery.json" "$stage/$run_release.json" > "$archive_dir/CI.json"
+          gh api "repos/$repo/actions/artifacts/$artifact_id" \
+            --jq '{id,name,digest,expired,size_in_bytes,created_at,expires_at,workflow_run}' > "$archive_dir/ARTIFACT.json"
+          jq -e --arg sha "$expected" --arg digest "sha256:$digest" --argjson run "$run_release" \
+            '.name == "prepared-linux-release" and .digest == $digest and
+             .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $sha' \
+            "$archive_dir/ARTIFACT.json" >/dev/null
+          zip="$archive_dir/release.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$repo/actions/artifacts/$artifact_id/zip" --output "$zip"
+          printf '%s  %s\n' "$digest" "$zip" | sha256sum --check --strict
+          amd="nginx-overseas-cache-$version-linux-amd64.tar.gz"
+          arm="nginx-overseas-cache-$version-linux-arm64.tar.gz"
+          unzip -Z1 "$zip" | LC_ALL=C sort > "$stage/zip-paths"
+          printf '%s\n' "$amd" "$arm" SHA256SUMS RELEASE-NOTES.md | LC_ALL=C sort | diff -u - "$stage/zip-paths"
+          for member in "$amd" "$arm" SHA256SUMS RELEASE-NOTES.md; do
+            unzip -p "$zip" "$member" > "$stage/$member"
+          done
+          awk '{print $2}' "$stage/SHA256SUMS" | LC_ALL=C sort > "$stage/checksum-paths"
+          printf '%s\n' "$amd" "$arm" RELEASE-NOTES.md | LC_ALL=C sort | diff -u - "$stage/checksum-paths"
+          (cd "$stage"; sha256sum --check --strict SHA256SUMS)
+          for arch in amd64 arm64; do
+            name="nginx-overseas-cache-$version-linux-$arch"
+            python3 scripts/verify-package.py "$stage/$name.tar.gz" "$name"
+            tar -xOzf "$stage/$name.tar.gz" "$name/build.json" |
+              jq -e --arg commit "$expected" --arg tree "$tree" --arg version "$version" --arg arch "$arch" \
+              '.commit == $commit and .tree == $tree and .version == $version and .architecture == $arch' >/dev/null
+          done
+          cp "$stage/SHA256SUMS" "$archive_dir/RELEASE-SHA256SUMS"
+          git archive --format=tar.gz --output="$archive_dir/site-acceptance-source.tar.gz" "$expected" \
+            docs/PREPRODUCTION-SITE-CHECKLIST.md docs/RENDERER-ACCEPTANCE.md docs/DEPLOYMENT.md docs/OPERATIONS.md \
+            tests/qualification/renderer-acceptance.cjs web/package.json web/package-lock.json
+          {
+            printf '# PR #12 review evidence\n\n'
+            for id in 7245808317 7251785786 7251816592 7251833687; do
+              printf '\nSource https://github.com/%s/pull/12#issuecomment-%s\n\n' "$repo" "$id"
+              gh api "repos/$repo/issues/comments/$id" --jq .body
+              printf '\n'
+            done
+          } > "$archive_dir/REVIEW.md"
+          cat > "$archive_dir/ARCHIVE.md" <<'ARCHIVE_NOTES'
+          # V2.0.0-rc.2 merged-main candidate archive
+          
+          V2 ENGINEERING COMPLETE / ISOLATED PASS / READY FOR SITE ACCEPTANCE / PRODUCTION HOLD.
+          
+          | Item | Value |
+          |---|---|
+          | Product commit | `1994eba3caa118f467c6aee594271a90bab33235` |
+          | Product tree | `fd4b4bbf61db0c7e3bb80045ce81f89f8b4e62a9` |
+          | Parent 1 and parent 2 | `66d2a488646f142edafb68e50884b155dea5d03c` and `d636d92779df0cd3435735d7b514cd35eae97e8e` |
+          | Manual trigger workflow commit | `77dc48483f9bb22e7f0cba1b2e58be20e828dee8` |
+          | Actions Artifact | [15300779828](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/46239230319/artifacts/15300779828) |
+          | Artifact ZIP SHA256 | `afc529a6341d71ffbf073cd2152a5543fb59b8a62d92f864506fc6baa9559fc3` |
+          | Linux amd64 tar.gz SHA256 | `64d85c374228ab81180a62286d8a09a3a033cb369901bfcb215f08497cdc966a` |
+          | Linux arm64 tar.gz SHA256 | `ef7d3251ae4ac6efda4c00a0bfbcacec0575ae8ac0b090080597dc041b602972` |
+          | Build command | `bash scripts/build-release.sh v2.0.0-rc.2` |
+          | Build toolchain | Ubuntu 24.04 runner image 20261122.23.1, Go 1.27.4, Node 24.22.3, npm 11.19.1 |
+          | Reproducibility inputs | `SOURCE_DATE_EPOCH=1795938107` from the product commit, Linux amd64/arm64, `CGO_ENABLED=0`, Git-exported source and locked Go/npm dependencies |
+          
+          `release.zip` preserves the byte-for-byte merged-main Actions artifact.
+          Verify `sha256sum --check --strict SHA256SUMS` in this directory after fetching the archive ref.
+          Extract `release.zip` and check the enclosed `SHA256SUMS` from the extracted directory.
+          The release includes `build.json`, the CycloneDX SBOM and licenses in each native package.
+          
+          `site-acceptance-source.tar.gz` holds the pinned Renderer observer, npm lockfiles and site instructions.
+          `CI.json` preserves exact workflow event, source commit, result and job lists. `REVIEW.md` preserves review and alternative security records.
+          Site acceptance is tracked in #2, #4, #6 and #7. Use the associated instructions within a separately authorized site window.
+          
+          Restore this archive from the dedicated Git ref with `git fetch origin archive/v2.0.0-rc.2`.
+          The source commit is also reachable from main. If rebuilding, check out the full product SHA in a clean full-history checkout, verify the Tree and use the toolchain and build command above.
+          Compare the rebuilt tarball hashes with `RELEASE-SHA256SUMS`. The Git archive preserves the original ZIP bytes independently of Actions expiration.
+          
+          Historical identities remain separate. [Merged rc.1 artifact 15280369651](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/46190187087/artifacts/15280369651) was built from the first parent. [PR HEAD rc.2 artifact 15298916811](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/46232788581/artifacts/15298916811) was built from the second parent.
+          ARCHIVE_NOTES
+          (
+            cd "$archive_dir"
+            sha256sum ARCHIVE.md ARTIFACT.json CI.json REVIEW.md RELEASE-SHA256SUMS release.zip site-acceptance-source.tar.gz > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+          git add -f -- "$archive_dir"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Archive qualified merged-main V2.0.0-rc.2 assets and acceptance evidence'
+          gh auth setup-git --hostname github.com
+          git push origin "HEAD:refs/heads/$archive_branch"
+          archived=$(git rev-parse HEAD)
+          [[ $(git ls-remote origin "refs/heads/$archive_branch" | cut -f1) == "$archived" ]]
+          printf 'Product %s\nTree %s\nArchive %s\nZIP SHA256 %s\n' "$expected" "$tree" "$archived" "$digest"
