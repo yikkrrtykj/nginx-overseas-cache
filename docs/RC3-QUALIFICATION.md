@@ -4,6 +4,8 @@ The Owner's rc.2 installation on Ubuntu 22.04.5 amd64 under VMware verifies that
 
 The pinned rc.2 [regression reproduction](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/46270105231) independently showed a browser clock 90 seconds fast and repeated slow systemctl samples causing false or prolonged stale UI. The actual cause of an individual field report depends on that host's logs and state.
 
+The [signed Ubuntu 22.04 amd64 guest run](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/46272876216/job/141377908690) recorded the stock 1.18 blocker, verified nginx.org 1.30.8 preparation, fresh direct LAN management before and after reboot, live diagnostic refresh with Config Helper down, V1 upgrade and rollback, and exact rc.2 migration with prior password, ACL, TLS and cache. It also recovered pending configuration and a reset during installation restoration. The explicit support verdict was then promoted in Preflight. The release preparation workflow separately exercises native amd64 and arm64.
+
 ## Maintained qualification tools
 
 | Tool | Decision | Reason |

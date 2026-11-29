@@ -154,15 +154,3 @@ func (p Policy) CurrentLAN() netip.Addr {
 	}
 	return address
 }
-
-func (p Policy) URL(port int) string {
-	address := p.Host
-	if ip := p.CurrentLAN(); ip.IsValid() {
-		address = ip.String()
-	}
-	scheme := "http://"
-	if p.Certificate != "" {
-		scheme = "https://"
-	}
-	return scheme + net.JoinHostPort(address, strconv.Itoa(port))
-}

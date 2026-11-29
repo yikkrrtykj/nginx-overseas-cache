@@ -93,12 +93,26 @@ sudo ip addr del 172.31.201.1/24 dev rc3-admin
 sudo ip route add 172.31.201.2/32 dev rc3-admin
 sudo cp "$env_file" "$tmp/original-admin.env"
 sudo "$ops" management-env rc3-admin | sudo tee "$env_file" >/dev/null
+sudo systemd-run --unit rc3-conflicting-admin-port --quiet /usr/bin/python3 -c \
+    'import socket,time;s=socket.socket();s.bind(("172.31.200.1",23000));s.listen();time.sleep(60)'
+for _ in {1..15}; do
+    if sudo ss -4 -ltnp 'sport = :23000' | grep -F '172.31.200.1:23000' | grep -F python3 >/dev/null; then break; fi
+    sleep 0.2
+done
+sudo ss -4 -ltnp 'sport = :23000' | grep -F '172.31.200.1:23000' | grep -F python3 >/dev/null
 sudo systemctl restart overseas-cache-admin
+login "$password"
+sudo "$ops" management-summary > artifacts/install/management-conflict-summary.txt
+grep -Fx 'Management URL: http://127.0.0.1:23000/' artifacts/install/management-conflict-summary.txt
+grep -F 'Management LAN: unavailable;' artifacts/install/management-conflict-summary.txt
+sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-listener" and .state=="WARN")'
+sudo systemctl stop rc3-conflicting-admin-port.service
 peer_curl() {
     sudo ip netns exec rc3-admin-peer curl --noproxy '*' -sS --max-time 2 "$@"
 }
 management=172.31.200.1
 peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$management:23000/login" >/dev/null
+sudo "$ops" management-summary | grep -Fx "Management URL: http://$management:23000/"
 [[ $(peer_curl --interface 172.31.201.2 -o /dev/null -w '%{http_code}' "http://$management:23000/login") == 403 ]]
 login "$password"
 sudo ip addr del 172.31.200.1/24 dev rc3-admin

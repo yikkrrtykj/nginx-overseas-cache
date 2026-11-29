@@ -129,6 +129,17 @@ func (r *Report) management(ctx context.Context) {
 		r.add("management", Warn, "Approved management subnet is not currently assigned; loopback remains available", "Confirm the interface and DHCP lease")
 	} else {
 		r.add("management", Pass, "Configured management listener and ACL policy are valid", "Verify actual reachability on the approved management network")
+		if address := policy.CurrentLAN(); r.Mode == "doctor" && address.IsValid() {
+			active, known := adminLANListener(ctx, address)
+			switch {
+			case !known:
+				r.add("management-listener", Unknown, "Management LAN listener ownership could not be inspected", "Run Doctor as root with iproute2 installed")
+			case !active:
+				r.add("management-listener", Warn, "Management LAN address has no socket owned by Admin", "Use loopback and check port ownership and the Admin unit journal")
+			default:
+				r.add("management-listener", Pass, "Admin owns the listener on the current approved LAN address", "")
+			}
+		}
 	}
 	cert, key := policy.Certificate, policy.Key
 	if cert == "" && key == "" {

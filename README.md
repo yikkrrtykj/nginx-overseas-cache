@@ -6,7 +6,7 @@
 
 | Ubuntu | 架构 | Nginx | 支持状态 |
 |---|---|---|---|
-| 22.04 LTS | amd64 / arm64 | 原装 1.18 需先准备 nginx.org 签名包 | 待签名来宾机完整验证 |
+| 22.04 LTS | amd64 / arm64 | 原装 1.18 需先准备 nginx.org 签名包 | 已支持，官方 amd64 来宾机全生命周期验证通过 |
 | 24.04 LTS | amd64 / arm64 | Ubuntu Nginx ≥1.19.3 | 已支持 |
 | 26.04 LTS | amd64 / arm64 | Ubuntu Nginx ≥1.19.3 | 已支持 |
 

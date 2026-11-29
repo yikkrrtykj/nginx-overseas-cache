@@ -42,6 +42,8 @@ manual journal or process output locally and redact it separately.
 
 System identity stays visible during collector outages. Use the server sample time, section age and last-record markers when one source is slow. A missing first sample shows collecting during initialization, then unavailable. Stale data remains visible with an age marker. A valid failed check is distinct from an unreadable check. Snapshot presence, seal verification and a failing check have separate labels. An operator can run `doctor --deep` for large snapshots that exceed the automatic verification limit (32 MiB or 4,096 entries).
 
+Doctor checks which process owns the approved LAN listener. If the configured address is present but the port is unavailable, installation prints the loopback URL and the Admin journal records the bind error. Resolve the conflict and verify the printed policy from the approved network.
+
 Sampler health is available with `systemctl status overseas-cache-diagnostics` and `journalctl -u overseas-cache-diagnostics`. Config Helper is socket-activated and can normally be inactive. Sampler service memory is bounded to 64 MiB with a 20% CPU limit.
 
 ## Responding to service failures

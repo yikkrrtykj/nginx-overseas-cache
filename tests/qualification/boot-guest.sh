@@ -63,7 +63,11 @@ jammy-preparation)
     bash "$package/scripts/prepare-nginx.sh" --apply
     nginx -t -q
     grep -Fx "# Jammy non-product site sentinel" /etc/nginx/sites-available/qualification-existing-site
-    "$package/bin/overseas-ops" preflight --json | jq -e 'any(.checks[]; (.id | startswith("nginx")) and .state == "PASS")'
+    "$package/bin/overseas-ops" preflight --json | jq -e '
+        .os == "ubuntu 22.04" and any(.checks[]; .id == "os" and .state == "PASS")
+        and any(.checks[]; .id == "nginx-version" and .state == "PASS")
+        and any(.checks[]; .id == "nginx-modules" and .state == "PASS")
+    '
     ;;
 fresh-lan)
     install -d -m 0750 -o root -g www-data /var/cache/nginx

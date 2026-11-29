@@ -158,7 +158,7 @@ func (r *Report) platform(ctx context.Context) {
 		if info["ID"] == "ubuntu" {
 			r.OS = "ubuntu " + info["VERSION_ID"]
 		}
-		if r.OS == "ubuntu 24.04" || r.OS == "ubuntu 26.04" {
+		if r.OS == "ubuntu 22.04" || r.OS == "ubuntu 24.04" || r.OS == "ubuntu 26.04" {
 			r.add("os", Pass, "Ubuntu baseline is supported", "")
 		} else {
 			r.add("os", Warn, "Distribution is outside the validated Ubuntu baselines", "Qualify this distribution before deployment")
