@@ -1,0 +1,92 @@
+name: rc.3 pinned Jammy same-boot evidence
+on:
+  push:
+    branches: [codex/rc3-jammy-same-boot-evidence]
+permissions:
+  contents: read
+jobs:
+  signed-jammy-same-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PRODUCT_SHA: f95a18da8b7e71cb08b75b18480230e1770388bb
+      PRODUCT_TREE: 8365f08a5eae1ce6211584bd68177e4327aa7b4b
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build and verify pinned product and historical assets
+        run: |
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          printf 'Workflow commit %s\nProduct commit %s\nProduct tree %s\n' "$GITHUB_SHA" "$PRODUCT_SHA" "$PRODUCT_TREE"
+          bash scripts/build-release.sh v2.0.0-rc.3
+          (cd dist; sha256sum --check --strict SHA256SUMS; cat SHA256SUMS)
+          bash tests/qualification/build-baselines.sh original
+          bash tests/qualification/build-baselines.sh rc2
+          mv original-dist legacy-dist
+      - name: Install disposable VM tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring
+      - name: Test configuration and interrupted-install recovery without changing boot ID
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          host = Path('tests/qualification/boot.sh')
+          script = host.read_text()
+          start = script.index('\nrun prepare\n')
+          host.write_text(script[:start] + '''
+          run prepare
+          run origin
+          run jammy-preparation
+          run provision
+          run pending-config
+          run same-boot-config
+          run interrupt-install
+          run same-boot-install
+          run check-interrupt
+          ''')
+          guest = Path('tests/qualification/boot-guest.sh')
+          original = guest.read_text()
+          assert original.endswith('*) exit 2 ;;\nesac\n')
+          guest.write_text(original.replace('*) exit 2 ;;\nesac\n', '''
+          same-boot-config)
+              boot_id=$(cat /proc/sys/kernel/random/boot_id)
+              [[ -s $config/backups/pending ]]
+              product_install recover
+              [[ $(cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
+              [[ ! -e $config/backups/pending && $(target_channel) == qualification-boot ]]
+              local_login http://127.0.0.1:23000
+              printf 'PASS configuration recovered within boot %s\\n' "$boot_id"
+              ;;
+          same-boot-install)
+              boot_id=$(cat /proc/sys/kernel/random/boot_id)
+              [[ -s $history/pending-install ]]
+              product_install recover
+              [[ $(cat /proc/sys/kernel/random/boot_id) == "$boot_id" && ! -e $history/pending-install ]]
+              local_login http://127.0.0.1:23000
+              systemctl show -p ExecStart overseas-cache-admin | grep -F 'nginx-overseas-cache-admin/server.py'
+              [[ $(target_channel) == qualification-boot ]]
+              printf 'PASS interrupted installation restored exact V1 within boot %s\\n' "$boot_id"
+              ;;
+          *) exit 2 ;;
+          esac
+          '''))
+          PY
+          bash -n tests/qualification/boot.sh tests/qualification/boot-guest.sh
+          bash tests/qualification/boot.sh 22.04
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: jammy-same-boot-evidence
+          path: artifacts/boot/
+          if-no-files-found: error
