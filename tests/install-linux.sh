@@ -101,10 +101,12 @@ for _ in {1..15}; do
 done
 sudo ss -4 -ltnp 'sport = :23000' | grep -F '172.31.200.1:23000' | grep -F python3 >/dev/null
 sudo systemctl restart overseas-cache-admin
+check_services
 login "$password"
 sudo "$ops" management-summary > artifacts/install/management-conflict-summary.txt
 grep -Fx 'Management URL: http://127.0.0.1:23000/' artifacts/install/management-conflict-summary.txt
 grep -F 'Management LAN: unavailable;' artifacts/install/management-conflict-summary.txt
+sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'bind trusted LAN Admin at 172\.31\.200\.1:23000'
 sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-listener" and .state=="WARN")'
 sudo systemctl stop rc3-conflicting-admin-port.service
 peer_curl() {
