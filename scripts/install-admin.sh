@@ -40,7 +40,7 @@ paths=("$upstream" "$site" "$enabled" "$etc/settings.conf" "$etc/admin-password.
     /etc/systemd/system/overseas-cache-nginx-check.service
     /etc/logrotate.d/overseas-cache-v2)
 for unit in "${units[@]}"; do paths+=("/etc/systemd/system/$unit"); done
-for cmd in nginx systemctl flock install runuser awk dpkg tar sha256sum; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
+for cmd in nginx systemctl flock install runuser awk dpkg tar sha256sum timeout; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
 
 if [[ $action == install ]]; then
     [[ -x $source_dir/bin/overseas-ops && -f $source_dir/build.json ]] ||
@@ -106,14 +106,31 @@ install_atomic() {
 }
 event() { printf 'overseas-cache event=%s result=%s\n' "$1" "$2" >&2; }
 nginx_check() {
-    local output
-    if output=$(nginx -t -q 2>&1); then return 0; fi
-    if [[ $output == *'host not found in upstream'* ]]; then
+    local output status
+    if output=$(LC_ALL=C timeout --kill-after=2s 20s nginx -t -q 2>&1); then return 0; else status=$?; fi
+    if (( status == 124 || status == 137 )); then
+        event nginx-check validation-timeout
+        return 76
+    elif [[ $output == *'host not found in upstream'* ]]; then
         event nginx-check upstream-dns-unavailable
+        return 75
     else
         event nginx-check invalid-configuration
     fi
     return 1
+}
+wait_for_recovery_dns() {
+    local status
+    # A dependent job that has not reached ExecStart cannot use Restart=.
+    while true; do
+        if "$@"; then return 0; else status=$?; fi
+        case $status in
+            75) event recovery-gate waiting-for-upstream-dns ;;
+            76) event recovery-gate waiting-for-validation ;;
+            *) return "$status" ;;
+        esac
+        sleep 10
+    done
 }
 nginx_activate() {
     local operation=start
@@ -261,8 +278,12 @@ restore() {
     done
     systemctl daemon-reload || return 1
     (( status == 0 )) || return 1
-    nginx_check || { event installation-restore nginx-validation-failed; return 1; }
-    if [[ $mode == online ]]; then allow_activation || return 1; fi
+    if [[ $mode == boot ]]; then
+        wait_for_recovery_dns nginx_check || { event installation-restore nginx-validation-failed; return 1; }
+    else
+        nginx_check || { event installation-restore nginx-validation-failed; return 1; }
+        allow_activation || return 1
+    fi
     for unit in overseas-cache-config.socket overseas-cache-config.service ws-fanout.service overseas-cache-admin.service overseas-cache-diagnostics.service; do
         if [[ -f $directory/$unit.active ]]; then
             systemctl reset-failed "$unit" 2>/dev/null || true
@@ -317,8 +338,8 @@ recover_install() {
     printf 'Recovered interrupted installation from %s.\n' "$snapshot_name"
 }
 recover_config() {
-    local option=$1 helper=$recovery_dir/config-helper
-    [[ -e $etc/backups/pending ]] || return 0
+    local option=$1 helper=$recovery_dir/config-helper status=0
+    [[ -e $etc/backups/pending || -e $etc/backups/pending-start ]] || return 0
     # Online callers can recover directly from a verified package, including
     # on hosts where the persistent gate was never installed or is damaged.
     if [[ $action != recover-before-start && -x $source_dir/bin/config-helper ]]; then
@@ -326,8 +347,9 @@ recover_config() {
     fi
     [[ -x $helper ]] || die 'recovery configuration helper missing; use recover from a verified release'
     flock -u 9
-    "$helper" "$option"
+    "$helper" "$option" || status=$?
     flock -w 85 9 || die 'configuration lock is busy'
+    return "$status"
 }
 
 if [[ $action == recover-before-start ]]; then
@@ -341,7 +363,7 @@ if [[ $action == recover-before-start ]]; then
         fi
     done
     if [[ -e $journal ]]; then recover_install boot; fi
-    recover_config --recover-before-nginx
+    wait_for_recovery_dns recover_config --recover-before-nginx
     exit 0
 fi
 

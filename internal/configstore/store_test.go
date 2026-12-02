@@ -33,7 +33,7 @@ func draft() Changes {
 func TestPrepareFailureDoesNotPublishAConfigurationTransaction(t *testing.T) {
 	s := testStore(t)
 	want := errors.New("committed service failed to start")
-	s.Prepare = func(context.Context) error {
+	s.Prepare = func(context.Context, func() error) error {
 		if _, err := os.Stat(filepath.Join(s.BackupRoot, "pending")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("start acquired the recovery gate after a pending marker: %v", err)
 		}
@@ -128,5 +128,84 @@ func TestReloadFailureAndCrashRecovery(t *testing.T) {
 	}
 	if _, err := s.Apply(t.Context(), draft()); !errors.Is(err, ErrRecovered) {
 		t.Fatalf("expected verified recovery, got %v", err)
+	}
+}
+
+func TestFailedApplyRestoresStoppedNginx(t *testing.T) {
+	for _, failure := range []string{"start", "validate", "reload"} {
+		t.Run(failure, func(t *testing.T) {
+			s := testStore(t)
+			s.BootID = "abcd0000-0010-0020-0030-000000000040"
+			running, starts, stops := false, 0, 0
+			s.Prepare = func(_ context.Context, recordStart func() error) error {
+				if err := recordStart(); err != nil {
+					return err
+				}
+				path := filepath.Join(s.BackupRoot, "pending-start")
+				if _, err := os.Stat(path); err != nil {
+					t.Fatalf("missing durable start intent: %v", err)
+				}
+				running = true
+				starts++
+				if failure == "start" {
+					return errors.New("start confirmation lost")
+				}
+				return nil
+			}
+			s.StopPrepared = func(context.Context) error {
+				stops++
+				running = false
+				return nil
+			}
+			s.Validate = func(context.Context) error {
+				files, err := s.getState()
+				if err != nil {
+					return err
+				}
+				if failure == "validate" && strings.Contains(string(files.settings), "after") {
+					return errors.New("candidate invalid")
+				}
+				return nil
+			}
+			s.Reload = func(context.Context) error {
+				if failure != "reload" || !running {
+					t.Fatal("rollback must not reload a stopped unit")
+				}
+				return errors.New("reload failed")
+			}
+			if _, err := s.Apply(t.Context(), draft()); err == nil {
+				t.Fatal("apply unexpectedly succeeded")
+			}
+			original, err := s.Get(t.Context())
+			if err != nil || original.Config.ChannelID != "before" || running || starts != 1 || stops != 1 {
+				t.Fatalf("configuration=%+v err=%v running=%v starts=%d stops=%d", original, err, running, starts, stops)
+			}
+			for _, name := range []string{"pending", "pending-start"} {
+				if _, err := os.Stat(filepath.Join(s.BackupRoot, name)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("%s remains: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRecoverRetriesOnlyUnresolvedValidation(t *testing.T) {
+	s := testStore(t)
+	failure := ErrUpstreamDNS
+	s.Validate = func(context.Context) error { return failure }
+	if _, err := s.Apply(t.Context(), draft()); !errors.Is(err, ErrRecoveryFailed) {
+		t.Fatalf("transaction should be retained: %v", err)
+	}
+	for _, cause := range []error{ErrUpstreamDNS, ErrNginxCheckTime, errors.New("invalid configuration")} {
+		failure = cause
+		err := s.Recover(t.Context())
+		wantRetry := cause == ErrUpstreamDNS || cause == ErrNginxCheckTime
+		if !errors.Is(err, ErrRecoveryFailed) || errors.Is(err, cause) != wantRetry {
+			t.Fatalf("recover using %v returned %v", cause, err)
+		}
+	}
+	failure = nil
+	if err := s.Recover(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

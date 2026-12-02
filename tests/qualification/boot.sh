@@ -105,6 +105,13 @@ power_cycle_guest() {
     printf 'Guest did not power off cleanly\n' >&2
     return 1
 }
+cut_power_guest() {
+    printf 'Cutting power to disposable QEMU guest pid=%s boot=%s\n' "$pid" "$previous"
+    kill -KILL "$pid"
+    wait "$pid" 2>/dev/null || true
+    start_vm
+    wait_boot
+}
 wait_boot
 guest 'sudo cloud-init status --wait'
 bash "$root/tests/qualification/build-baselines.sh" archive-v1 > v1.tar
@@ -191,6 +198,15 @@ if [[ $release == 22.04 ]]; then
     power_cycle_guest
     run rc4-verify-cold-start
     run rc4-management
+    run rc4-offline-lan
+    run rc4-config-service-intent
+    run rc4-stage-interrupted-install
+    cut_power_guest
+    run rc4-recover-install-dns
+    run rc4-stage-interrupted-config
+    cut_power_guest
+    run rc4-recover-config-dns
+    run rc4-cleanup
 fi
 run committed-uninstall
 reboot_guest

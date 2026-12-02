@@ -206,10 +206,23 @@ func transactionMarker(path string) (bool, error) {
 }
 
 func (r *Report) pendingTransactions() {
-	for _, entry := range []struct{ id, path string }{
-		{"pending-install", stateDir + "/pending-install"}, {"pending-config", configDir + "/backups/pending"},
+	for _, entry := range []struct {
+		id    string
+		paths []string
+	}{
+		{"pending-install", []string{stateDir + "/pending-install"}},
+		{"pending-config", []string{configDir + "/backups/pending", configDir + "/backups/pending-start"}},
 	} {
-		pending, err := transactionMarker(entry.path)
+		var pending bool
+		var err error
+		for _, path := range entry.paths {
+			var exists bool
+			exists, err = transactionMarker(path)
+			pending = pending || exists
+			if err != nil {
+				break
+			}
+		}
 		switch {
 		case err != nil:
 			r.add(entry.id, Unknown, "Transaction state cannot be trusted or read", "Inspect recovery state as root")

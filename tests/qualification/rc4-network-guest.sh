@@ -44,6 +44,108 @@ login_at() {
             -H "Origin: $url" -H 'Content-Type: application/json' --data @- "$url/api/login" |
         jq -e '.ok == true' >/dev/null
 }
+admin_url=https://admin.qualification.invalid:23000
+admin_curl() {
+    local address=$1
+    shift
+    curl --noproxy '*' --silent --show-error --max-time 65 --cacert "$fixture/admin.crt" \
+        --resolve "admin.qualification.invalid:23000:$address" "$@"
+}
+lan_curl() {
+    ip netns exec rc4-dhcp curl --noproxy '*' --silent --show-error --max-time 12 \
+        --cacert "$fixture/admin.crt" --resolve "admin.qualification.invalid:23000:$same" "$@"
+}
+local_session() {
+    umask 077
+    printf '{"username":"admin","password":"%s"}' "$(cat lab-password)" |
+        admin_curl 127.0.0.1 -f -c "$fixture/rc4-cookie" -H "Origin: $admin_url" \
+            -H 'Content-Type: application/json' --data @- "$admin_url/api/login" |
+        jq -e '.ok' >/dev/null
+}
+local_config() {
+    admin_curl 127.0.0.1 -f -b "$fixture/rc4-cookie" "$admin_url/api/config"
+}
+submit_config() {
+    local channel=$1 nonce
+    nonce=$(local_config | jq -er .csrfToken)
+    jq -nc --arg channel "$channel" '{
+        originHost:"webcoder.atum.live",cdnHost:"webcodercdn.atum.live",
+        channelId:$channel,accountId:"qualification"
+    }' |
+        admin_curl 127.0.0.1 -b "$fixture/rc4-cookie" -H "Origin: $admin_url" \
+            -H "X-CSRF-Token: $nonce" -H 'Content-Type: application/json' \
+            --data @- "$admin_url/api/config"
+}
+stable_files() {
+    sha256sum /opt/overseas-cache-v2/build.json /etc/nginx/sites-available/overseas-cache \
+        /etc/nginx/conf.d/proxy-cache.conf "$config/admin-v2.env" "$config/settings.conf" \
+        /var/lib/overseas-cache-admin/admin-password.json "$fixture/admin.crt" "$fixture/admin.key"
+}
+assert_clear() {
+    [[ ! -e $history/pending-install && ! -e $config/backups/pending && ! -e $config/backups/pending-start ]]
+    flock -n "$history/install.lock" true
+    flock -n "$config/.config.lock" true
+}
+validation_hook() {
+    install -d /etc/systemd/system/overseas-cache-nginx-check.service.d
+    cat > /etc/systemd/system/overseas-cache-nginx-check.service.d/qualification.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/bin/bash /etc/qual-boot/rc4-validate
+EOF
+    cat > "$fixture/rc4-validate" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+/usr/sbin/nginx -t -q
+if grep -qF 'rc4-qualification-invalid' /etc/nginx/overseas-cache/settings.conf; then
+    echo 'Qualification: failing candidate validation after real nginx -t'
+    exit 1
+fi
+if grep -qF 'rc4-qualification-interrupted' /etc/nginx/overseas-cache/settings.conf; then
+    touch /run/qual-rc4-validation-hit
+    sleep 30
+fi
+EOF
+    systemctl daemon-reload
+}
+gate_waits() {
+    local minimum=$1 attempts
+    attempts=$(journalctl -b -u overseas-cache-recovery --no-pager \
+        --grep 'event=recovery-gate result=waiting-for-upstream-dns' | grep -cF 'result=waiting-for-upstream-dns' || true)
+    (( attempts >= minimum )) && [[ $(systemctl show --value -p ActiveState overseas-cache-recovery) == activating ]]
+}
+verify_combination() {
+    local transaction=$1 minimum=$2 started
+    absent resolved webcoder.atum.live
+    absent resolved webcodercdn.atum.live
+    wait_until 46 gate_waits 2
+    measure "$transaction-dns-blocked"
+    systemctl show overseas-cache-recovery -p ActiveState -p CPUUsageNSec -p MemoryCurrent -p NRestarts
+    [[ $(systemctl show --value -p MainPID nginx) == 0 ]]
+    [[ $(systemctl show --value -p MainPID "$admin") == 0 ]]
+    [[ $(systemctl show --value -p MainPID ws-fanout) == 0 ]]
+    absent health
+    absent flock -n "$history/install.lock" true
+    if [[ $transaction == install ]]; then
+        [[ -s $history/pending-install ]]
+    else
+        [[ -s $config/backups/pending ]]
+    fi
+    wait_until 185 gate_waits "$minimum"
+    measure "$transaction-dns-still-blocked"
+    systemctl show overseas-cache-recovery -p ActiveState -p CPUUsageNSec -p MemoryCurrent -p NRestarts
+    started=$SECONDS
+    dns_hosts both
+    wait_until 45 health
+    wait_until 15 login_at 127.0.0.1
+    printf 'scenario=%s gate_dns_waits_at_least=%s recovered_in_seconds=%s\n' "$transaction" "$minimum" "$((SECONDS-started))"
+    assert_clear
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    "$ops" doctor --deep --json | jq -e 'any(.checks[]; .id == "original-snapshot" and .state == "PASS")'
+    journalctl -b -u overseas-cache-recovery -u nginx --no-pager
+    measure "$transaction-dns-recovered"
+    echo "PASS $transaction interruption, hard power cut, extended DNS outage and autonomous recovery"
+}
 health() { curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:23334/healthz >/dev/null; }
 listener() { ss -H -4 -ltn 'sport = :23000' | awk -v target="$1:23000" '$4 == target { found=1 } END { exit !found }'; }
 dns_hosts() {
@@ -272,6 +374,136 @@ rc4-management)
     journalctl -b -u "$admin" --no-pager --grep 'event=management-binding'
     "$ops" doctor --json | jq -e 'any(.checks[]; .id == "management-loopback" and .state == "PASS")'
     measure rc4-dhcp-migration-and-fallback
+    echo 'PASS real DHCP same-subnet and cross-subnet leases, ambiguous interface fallback, and unchanged TLS/ACL settings'
+    ;;
+rc4-offline-lan)
+    before=$(sha256sum "$config/admin-v2.env" "$fixture/admin.crt" "$fixture/admin.key")
+    systemctl start qual-rc4-offline.service
+    systemctl stop qual-rc4-dns.service
+    absent resolved webcoder.atum.live
+    absent resolved webcodercdn.atum.live
+    umask 077
+    jar=$fixture/rc4-lan-cookie
+    printf '{"username":"admin","password":"%s"}' "$(cat lab-password)" |
+        lan_curl -f -c "$jar" -H "Origin: $admin_url" -H 'Content-Type: application/json' \
+            --data @- "$admin_url/api/login" | jq -e '.ok' >/dev/null
+    nonce=$(lan_curl -f -b "$jar" "$admin_url/api/config" | jq -er 'select(.ok).csrfToken')
+    stable_files > "$fixture/rc4-before.sha256"
+    generated=$(lan_curl -f -b "$jar" "$admin_url/api/diagnostics" | jq -er 'select(.ok).diagnostics.generatedAt')
+    advanced=false
+    for _ in {1..18}; do
+        current=$(lan_curl -f -b "$jar" "$admin_url/api/diagnostics" | jq -er 'select(.ok).diagnostics.generatedAt')
+        if [[ $current != "$generated" ]]; then advanced=true; break; fi
+        sleep 1
+    done
+    [[ $advanced == true ]]
+    ip -n rc4-dhcp addr add 192.168.49.10/32 dev rc4peer
+    # Preserve a route for return packets so Admin's peer ACL decides.
+    ip route add 192.168.49.10/32 dev rc4lan
+    status=$(lan_curl --interface 192.168.49.10 -o /dev/null -w '%{http_code}' "$admin_url/api/session")
+    [[ $status == 403 ]]
+    jq -nc '{originHost:"webcoder.atum.live",cdnHost:"webcodercdn.atum.live",channelId:"offline-fixture",accountId:"qualification"}' |
+        lan_curl -b "$jar" -H "Origin: $admin_url" -H "X-CSRF-Token: $nonce" \
+            -H 'Content-Type: application/json' --data @- "$admin_url/api/config" |
+        jq -e '.ok == false' >/dev/null
+    assert_clear
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    [[ $before == "$(sha256sum "$config/admin-v2.env" "$fixture/admin.crt" "$fixture/admin.key")" ]]
+    ip route del 192.168.49.10/32 dev rc4lan
+    ip -n rc4-dhcp addr del 192.168.49.10/32 dev rc4peer
+    dns_hosts both
+    systemctl stop qual-rc4-offline.service
+    rm -f "$jar"
+    measure rc4-offline-lan
+    echo 'PASS real DHCP LAN TLS login, live diagnostics, configuration read, denied peer and failed offline mutation'
+    ;;
+rc4-config-service-intent)
+    dns_hosts both
+    local_session
+    systemctl stop nginx
+    local_config | jq -e '.ok' >/dev/null
+    "$ops" doctor --json >/dev/null
+    absent systemctl is-active --quiet nginx
+    submit_config 'invalid/channel' | jq -e '.ok == false' >/dev/null
+    absent systemctl is-active --quiet nginx
+    assert_clear
+    validation_hook
+    stable_files > "$fixture/rc4-before.sha256"
+    submit_config rc4-qualification-invalid | jq -e '.ok == false' >/dev/null
+    [[ $(systemctl show --value -p ActiveState nginx) == inactive ]]
+    assert_clear
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    install -d /etc/systemd/system/nginx.service.d
+    cat > /etc/systemd/system/nginx.service.d/qualification-reload.conf <<'EOF'
+[Service]
+ExecReload=
+ExecReload=/bin/false
+EOF
+    systemctl daemon-reload
+    submit_config rc4-qualification-reload-failure | jq -e '.ok == false' >/dev/null
+    [[ $(systemctl show --value -p ActiveState nginx) == inactive ]]
+    assert_clear
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    rm /etc/systemd/system/nginx.service.d/qualification-reload.conf
+    systemctl daemon-reload
+    submit_config rc4-qualification-valid | jq -e '.ok' >/dev/null
+    health
+    assert_clear
+    local_config | jq -e '.config.channelId == "rc4-qualification-valid"' >/dev/null
+    journalctl -b -u overseas-cache-nginx-check -u overseas-cache-config --no-pager \
+        --grep 'Qualification:|event=nginx-(check|start|stop|reload)'
+    measure rc4-config-service-intent
+    echo 'PASS manual stop, read, invalid input, rejected candidate, failed reload, and authorized successful start'
+    ;;
+rc4-stage-interrupted-install)
+    stable_files > "$fixture/rc4-before.sha256"
+    systemctl stop nginx qual-rc4-dns.service
+    systemctl --no-block start nginx
+    wait_until 37 nginx_retried
+    fixture_package=$(mktemp -d)
+    cp -a "$package/." "$fixture_package/"
+    printf '\n# isolated interrupted candidate\n' >> "$fixture_package/nginx/sites-available/overseas-cache"
+    mkdir -p rc4-install-hook
+    cat > rc4-install-hook/systemctl <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == daemon-reload && -s /var/lib/overseas-cache-installer/pending-install ]]; then
+    sync
+    kill -KILL "$PPID"
+    exit 137
+fi
+exec /usr/bin/systemctl "$@"
+EOF
+    chmod +x rc4-install-hook/systemctl
+    code=0
+    PATH=/home/qualification/rc4-install-hook:$PATH bash "$fixture_package/scripts/install-admin.sh" || code=$?
+    [[ $code == 137 && -s $history/pending-install ]]
+    grep -q 'isolated interrupted candidate' /etc/nginx/sites-available/overseas-cache
+    rm -rf -- "$fixture_package"
+    measure rc4-install-killed-during-auto-retry
+    ;;
+rc4-recover-install-dns)
+    verify_combination install 4
+    ;;
+rc4-stage-interrupted-config)
+    stable_files > "$fixture/rc4-before.sha256"
+    local_session
+    systemctl stop nginx
+    validation_hook
+    submit_config rc4-qualification-interrupted </dev/null > "$fixture/rc4-interrupted-response" 2>&1 &
+    wait_until 20 test -f /run/qual-rc4-validation-hit
+    [[ -s $config/backups/pending ]]
+    systemctl is-active --quiet nginx
+    grep -qF rc4-qualification-interrupted "$config/settings.conf"
+    systemctl stop qual-rc4-dns.service
+    sync
+    measure rc4-config-interrupted-after-start
+    ;;
+rc4-recover-config-dns)
+    verify_combination config 17
+    ;;
+rc4-cleanup)
+    rm -f /etc/systemd/system/overseas-cache-nginx-check.service.d/qualification.conf
+    systemctl daemon-reload
     install -m 0600 "$fixture/rc4-admin-original" "$config/admin-v2.env"
     systemctl restart "$admin"
     systemctl stop qual-rc4-dns.service
@@ -283,7 +515,6 @@ rc4-management)
     ip netns del rc4-dhcp
     rm /run/systemd/network/05-rc4-test-lan.network
     networkctl reload
-    echo 'PASS real DHCP same-subnet and cross-subnet leases, ambiguous interface fallback, and unchanged TLS/ACL settings'
     ;;
 *) exit 2 ;;
 esac

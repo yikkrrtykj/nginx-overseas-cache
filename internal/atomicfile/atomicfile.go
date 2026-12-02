@@ -25,7 +25,12 @@ func Write(path string, contents []byte, mode os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	return Rename(f.Name(), path)
+}
+
+// Rename durably renames a file within one directory.
+func Rename(from, path string) error {
+	if err := os.Rename(from, path); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(path))

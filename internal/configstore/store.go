@@ -17,7 +17,9 @@ import (
 type Store struct {
 	UpstreamPath, SettingsPath, BackupRoot, LockPath string
 	InstallationJournalPath                          string
-	Prepare                                          func(context.Context) error
+	Prepare                                          func(context.Context, func() error) error
+	StopPrepared                                     func(context.Context) error
+	BootID                                           string
 	Validate, Reload                                 func(context.Context) error
 	ValidateHost                                     func(context.Context, string) error
 	mu                                               sync.Mutex
@@ -26,6 +28,14 @@ type Store struct {
 var ErrRecovered = errors.New("应用失败，已恢复原配置")
 var ErrRecoveryFailed = errors.New("应用失败且自动恢复未完成，请检查服务日志和备份")
 var ErrInstallationPending = errors.New("安装事务待恢复，配置服务暂不可用")
+
+var (
+	// These causes keep startup recovery pending until validation can finish.
+	ErrUpstreamDNS    = errors.New("Nginx check failed: upstream-dns-unavailable")
+	ErrNginxCheckTime = errors.New("Nginx check failed: validation-timeout")
+)
+
+var bootIDPattern = regexp.MustCompile("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
 var backupID = regexp.MustCompile("^(admin-|install-)?[0-9]{8}T[0-9]{6}Z([-_.][0-9A-Za-z_-]{1,96})?$")
 
 func readBounded(path string, limit int64) ([]byte, error) {
@@ -199,6 +209,9 @@ func (s *Store) lock(ctx context.Context, operation func() error) error {
 		}
 	}
 	if err := s.recover(); err != nil {
+		if errors.Is(err, ErrUpstreamDNS) || errors.Is(err, ErrNginxCheckTime) {
+			return errors.Join(ErrRecoveryFailed, err)
+		}
 		return ErrRecoveryFailed
 	}
 	return operation()
@@ -224,23 +237,19 @@ func (s *Store) write(original state) error {
 	return atomicfile.Write(s.SettingsPath, original.settings, 0600)
 }
 
-func (s *Store) lifecycle() error {
+func (s *Store) lifecycle(reload bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 	if err := s.Validate(ctx); err != nil {
 		return err
 	}
-	return s.Reload(ctx)
+	if reload {
+		return s.Reload(ctx)
+	}
+	return nil
 }
 
 func (s *Store) transact(ctx context.Context, before, after state) (string, error) {
-	// Start a stopped service before writing a pending marker. Starting it
-	// afterward would invoke the boot recovery gate under this same lock.
-	if s.Prepare != nil {
-		if err := s.Prepare(ctx); err != nil {
-			return "", err
-		}
-	}
 	dir, err := os.MkdirTemp(s.BackupRoot, time.Now().UTC().Format("admin-20060102T150405Z-"))
 	if err != nil {
 		return "", errors.New("创建配置备份失败")
@@ -253,13 +262,45 @@ func (s *Store) transact(ctx context.Context, before, after state) (string, erro
 		return "", errors.New("创建配置备份失败")
 	}
 	marker := filepath.Join(s.BackupRoot, "pending")
-	if err := atomicfile.Write(marker, []byte(id), 0600); err != nil {
+	startMarker := filepath.Join(s.BackupRoot, "pending-start")
+	prepared := false
+	recordStart := func() error {
+		if !bootIDPattern.MatchString(s.BootID) || s.StopPrepared == nil {
+			return errors.New("Nginx start recovery is unavailable")
+		}
+		if err := atomicfile.Write(filepath.Join(dir, "nginx-start-boot-id"), []byte(s.BootID), 0600); err != nil {
+			return err
+		}
+		// Only pending gates Nginx. The start request uses the committed files.
+		if err := atomicfile.Write(startMarker, []byte(id), 0600); err != nil {
+			return err
+		}
+		prepared = true
+		return nil
+	}
+	if s.Prepare != nil {
+		if err := s.Prepare(ctx, recordStart); err != nil {
+			if s.recover() != nil {
+				return id, ErrRecoveryFailed
+			}
+			return "", err
+		}
+	}
+	if prepared {
+		err = atomicfile.Rename(startMarker, marker)
+	} else {
+		err = atomicfile.Write(marker, []byte(id), 0600)
+	}
+	if err != nil {
+		if s.recover() != nil {
+			return id, ErrRecoveryFailed
+		}
 		return "", errors.New("记录配置事务失败")
 	}
 
 	err = s.write(after)
 	if err == nil {
-		err = s.lifecycle()
+		err = s.lifecycle(true)
 	}
 	if err == nil {
 		err = atomicfile.Remove(marker)
@@ -268,17 +309,31 @@ func (s *Store) transact(ctx context.Context, before, after state) (string, erro
 		return id, nil
 	}
 
-	if err := s.restore(before, marker); err != nil {
+	if err := s.restore(before, marker, prepared); err != nil {
 		return id, ErrRecoveryFailed
 	}
 	return id, ErrRecovered
 }
 
-func (s *Store) restore(before state, marker string) error {
+func (s *Store) undoStart() error {
+	if s.StopPrepared == nil {
+		return errors.New("Nginx start recovery is unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
+	defer cancel()
+	return s.StopPrepared(ctx)
+}
+
+func (s *Store) restore(before state, marker string, prepared bool) error {
+	if prepared {
+		if err := s.undoStart(); err != nil {
+			return err
+		}
+	}
 	if err := s.write(before); err != nil {
 		return err
 	}
-	if err := s.lifecycle(); err != nil {
+	if err := s.lifecycle(!prepared); err != nil {
 		return err
 	}
 	return atomicfile.Remove(marker)
@@ -287,8 +342,13 @@ func (s *Store) restore(before state, marker string) error {
 func (s *Store) recover() error {
 	marker := filepath.Join(s.BackupRoot, "pending")
 	raw, err := readBounded(marker, 128)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	startOnly := errors.Is(err, os.ErrNotExist)
+	if startOnly {
+		marker = filepath.Join(s.BackupRoot, "pending-start")
+		raw, err = readBounded(marker, 128)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 	}
 	if err != nil {
 		return err
@@ -301,5 +361,23 @@ func (s *Store) recover() error {
 	if err != nil {
 		return err
 	}
-	return s.restore(before, marker)
+	boot, err := readBounded(filepath.Join(s.BackupRoot, id, "nginx-start-boot-id"), 36)
+	if err == nil {
+		if !bootIDPattern.Match(boot) || !bootIDPattern.MatchString(s.BootID) {
+			return errors.New("invalid Nginx start record")
+		}
+	} else if startOnly || !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	prepared := err == nil && s.BootID == string(boot)
+	if startOnly {
+		if prepared {
+			if err := s.undoStart(); err != nil {
+				return err
+			}
+		}
+		// Config files are untouched. After reboot systemd enablement applies.
+		return atomicfile.Remove(marker)
+	}
+	return s.restore(before, marker, prepared)
 }

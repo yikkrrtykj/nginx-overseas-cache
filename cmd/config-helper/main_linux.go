@@ -41,19 +41,38 @@ func check(ctx context.Context) error {
 			cause = "upstream-dns-unavailable"
 		}
 		log.Printf("event=nginx-check result=%s", cause)
+		switch cause {
+		case "upstream-dns-unavailable":
+			return configstore.ErrUpstreamDNS
+		case "validation-timeout":
+			return configstore.ErrNginxCheckTime
+		}
 		return errors.New("Nginx check failed: " + cause)
 	}
 	return nil
 }
 
-func prepare(ctx context.Context, validate func(context.Context) error) error {
+func prepare(ctx context.Context, validate func(context.Context) error, recordStart func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	if command(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "nginx.service") == nil {
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--value", "-p", "ActiveState", "nginx.service")
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LC_ALL=C"}
+	state, err := cmd.Output()
+	if err != nil {
+		return errors.New("Nginx service state is unavailable")
+	}
+	switch strings.TrimSpace(string(state)) {
+	case "active", "reloading":
 		return nil
+	case "inactive", "failed":
+	default:
+		return errors.New("Nginx service state is changing")
 	}
 	if err := validate(ctx); err != nil {
 		return err
+	}
+	if err := recordStart(); err != nil {
+		return errors.New("Could not record Nginx state before starting")
 	}
 	// The unchanged committed configuration comes up under the ordinary
 	// unit. A later reload must still observe a fresh worker to commit.
@@ -63,6 +82,15 @@ func prepare(ctx context.Context, validate func(context.Context) error) error {
 		return errors.New("Nginx could not be started with the committed configuration")
 	}
 	log.Println("event=nginx-start result=ok")
+	return nil
+}
+
+func stopPrepared(ctx context.Context) error {
+	if command(ctx, "/usr/bin/systemctl", "stop", "nginx.service") != nil {
+		log.Println("event=nginx-stop result=restore-failed")
+		return errors.New("Nginx service state could not be restored")
+	}
+	log.Println("event=nginx-stop result=restored")
 	return nil
 }
 
@@ -157,28 +185,46 @@ func main() {
 		validate = checkOnDemand
 	}
 
+	bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		log.Fatal("cannot identify current boot")
+	}
 	s := &configstore.Store{
 		UpstreamPath:            "/etc/nginx/conf.d/proxy-cache.conf",
 		SettingsPath:            "/etc/nginx/overseas-cache/settings.conf",
 		BackupRoot:              "/etc/nginx/overseas-cache/backups",
 		LockPath:                "/etc/nginx/overseas-cache/.config.lock",
 		InstallationJournalPath: "/var/lib/overseas-cache-installer/pending-install",
-		Prepare:                 func(ctx context.Context) error { return prepare(ctx, validate) },
-		Validate:                validate, Reload: reload, ValidateHost: hostname,
+		Prepare: func(ctx context.Context, recordStart func() error) error {
+			return prepare(ctx, validate, recordStart)
+		},
+		StopPrepared: stopPrepared,
+		BootID:       strings.TrimSpace(string(bootID)),
+		Validate:     validate, Reload: reload, ValidateHost: hostname,
 	}
 	if *beforeStart {
 		// The Nginx start job loads the restored files after validation.
 		s.Reload = func(context.Context) error { return nil }
+		// A gate must not cancel the ordered Nginx start job.
+		s.StopPrepared = func(context.Context) error { return nil }
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	recoverCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
-	err := s.Recover(recoverCtx)
+	err = s.Recover(recoverCtx)
 	cancel()
 	// During an installation trial the socket may activate the helper. Keep
 	// it available to reject requests until the installer commits or recovers.
 	if err != nil && !(socketMode && errors.Is(err, configstore.ErrInstallationPending)) {
+		if *beforeStart {
+			switch {
+			case errors.Is(err, configstore.ErrUpstreamDNS):
+				os.Exit(75)
+			case errors.Is(err, configstore.ErrNginxCheckTime):
+				os.Exit(76)
+			}
+		}
 		log.Fatal(err)
 	}
 	if *recoverOnly || *beforeStart {
