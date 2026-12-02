@@ -127,6 +127,7 @@ rc4-prepare-rc3)
     cp -a /etc/resolv.conf "$fixture/rc4-resolv-original"
     sed -i -E 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf
     sed -i '/webcoder\.atum\.live/d' /etc/hosts
+    printf '127.0.1.1 overseas-qualification\n' >> /etc/hosts
     rm /etc/resolv.conf
     printf 'nameserver 127.0.0.153\noptions timeout:1 attempts:1\n' > /etc/resolv.conf
     cat > /etc/systemd/system/qual-rc4-dns.service <<'EOF'
@@ -197,7 +198,7 @@ rc4-verify-cold-start)
     wait_until 20 bash -c 'jq -e --arg before "$1" '\''.generatedAt != $before'\'' /run/overseas-cache-diagnostics/status.json >/dev/null' _ "$before"
     measure rc4-offline-cold-start
     for mode in origin cdn; do
-        since=$(date --iso-8601=ns)
+        since=$(date -u '+%F %T UTC')
         dns_hosts "$mode"
         if [[ $mode == origin ]]; then waiting=webcodercdn.atum.live; present=webcoder.atum.live; else waiting=webcoder.atum.live; present=webcodercdn.atum.live; fi
         wait_until 6 resolved "$present"
@@ -216,6 +217,17 @@ rc4-verify-cold-start)
     sleep 12
     [[ $(systemctl show -p ActiveState --value nginx.service) == inactive ]]
     absent health
+    measure rc4-manual-stop
+    staged=$(mktemp -d)
+    cp -a "$package/." "$staged/"
+    printf 'invalid_rc4_fixture;\n' >> "$staged/nginx/sites-available/overseas-cache"
+    before=$(sha256sum "$config/admin-v2.env" "$config/settings.conf" "$fixture/admin.crt" "$fixture/admin.key")
+    absent bash "$staged/scripts/install-admin.sh"
+    rm -rf -- "$staged"
+    [[ $before == "$(sha256sum "$config/admin-v2.env" "$config/settings.conf" "$fixture/admin.crt" "$fixture/admin.key")" ]]
+    [[ $(systemctl show -p ActiveState --value nginx.service) == inactive && ! -e $history/pending-install ]]
+    login_at 127.0.0.1
+    measure rc4-rejected-upgrade-restored-inactive
     bash "$package/scripts/install-admin.sh"
     health
     measure rc4-upgraded-from-inactive
@@ -224,6 +236,7 @@ rc4-verify-cold-start)
 rc4-management)
     lease "$old" 21 192.168.40.1
     wait_until 8 login_at "$old"
+    measure rc4-fixed-lan
     # A broad old ACL cannot authorize migration at cold boot, but a
     # running Admin can observe the real fixed address and exact interface.
     sed -E 's@^OVERSEAS_ADMIN_ALLOWED_NETWORKS=.*@OVERSEAS_ADMIN_ALLOWED_NETWORKS=192.168.0.0/16@' \
@@ -235,11 +248,13 @@ rc4-management)
     "$ops" management-summary | grep -Fx "Management URL: https://$same:23000/"
     "$ops" doctor --json | jq -e 'any(.checks[]; .id == "management-listener" and .state == "PASS")'
     absent listener "$old"
+    measure rc4-same-subnet
     lease "$cross" 21 192.168.48.1
     wait_until 8 absent listener "$same"
     absent listener "$cross"
     absent login_at "$cross"
     login_at 127.0.0.1
+    measure rc4-cross-subnet-fallback
     install -m 0600 "$fixture/rc4-admin-fixed" "$config/admin-v2.env"
     lease "$same" 21 192.168.40.1
     ip link add rc4other type dummy
@@ -249,6 +264,7 @@ rc4-management)
     wait_until 8 login_at 127.0.0.1
     absent listener "$same"
     absent listener 192.168.43.85
+    measure rc4-ambiguous-fallback
     ip link del rc4other
     wait_until 8 login_at "$same"
     cmp "$config/admin-v2.env" "$fixture/rc4-admin-fixed"
