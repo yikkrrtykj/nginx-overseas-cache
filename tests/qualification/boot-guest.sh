@@ -39,7 +39,7 @@ setup_v1() {
 
 a05_check() {
     local scenario=$1 state=$2 runtime=/opt/overseas-cache-v2
-    local before channel body
+    local before channel body service
     mkdir -p "$config"
     [[ ! -e $runtime/build.json && ! -e $config/settings.conf ]]
     "$package/bin/overseas-admin" --init-password-file "$config/admin-password.json" < "$password_file"
@@ -51,7 +51,15 @@ a05_check() {
         local_login http://127.0.0.1:23000
         sed -i 's/pgs26_p/qualification-a05/; s/REPLACE_WITH_REAL_TOKEN/fixture-a05-data-token/' "$config/settings.conf"
         systemctl reload nginx
-        [[ $(target_channel) == qualification-a05 ]]
+        # systemctl reload returns before new workers finish replacing old ones.
+        for _ in {1..10}; do
+            if channel=$(target_channel) && [[ $channel == qualification-a05 ]]; then break; fi
+            sleep 1
+        done
+        if [[ $channel != qualification-a05 ]]; then
+            printf 'rc.3 did not serve the committed fixture channel (observed %s)\n' "$channel" >&2
+            return 1
+        fi
         before=$(sha256sum "$config/settings.conf" "$config/admin-v2.env" "$config/admin-password.json")
     fi
     systemctl stop nginx
@@ -71,7 +79,9 @@ a05_check() {
     printf 'A05 before install: scenario=%s nginx=%s\n' "$scenario" "$state"
     product_install
     cmp "$package/build.json" "$runtime/build.json"
-    systemctl is-active nginx ws-fanout overseas-cache-admin overseas-cache-config.socket
+    for service in nginx ws-fanout overseas-cache-admin overseas-cache-config.socket; do
+        systemctl is-active "$service"
+    done
     local_login http://127.0.0.1:23000
     local_curl http://127.0.0.1:23334/healthz >/dev/null
     body=$(local_curl http://127.0.0.1:23333/render)
