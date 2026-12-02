@@ -128,7 +128,8 @@ if [[ $release == 22.04 ]]; then
     (cd "$root/rc3-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc3-checksums.txt"
     cp "$root/rc3-dist/nginx-overseas-cache-v2.0.0-rc.3-linux-amd64.tar.gz" rc3.tar.gz
     cp "$root/tests/qualification/rc4-network-guest.sh" rc4-network.sh
-    inputs+=(rc3.tar.gz rc4-network.sh)
+    cp "$root/tests/qualification/rc4-lan-peer.py" rc4-lan-peer.py
+    inputs+=(rc3.tar.gz rc4-network.sh rc4-lan-peer.py)
 fi
 scp "${opts[@]}" -P 24231 "${inputs[@]}" qualification@127.0.0.1:
 run() {
@@ -199,7 +200,12 @@ if [[ $release == 22.04 ]]; then
     run rc4-verify-cold-start
     run rc4-management
     run rc4-offline-lan
+    run rc4-management-boundaries
+    run rc4-stage-cold-dhcp
+    power_cycle_guest
+    run rc4-verify-cold-dhcp
     run rc4-config-service-intent
+    run rc4-online-start-recovery
     run rc4-stage-interrupted-install
     cut_power_guest
     run rc4-recover-install-dns
@@ -207,6 +213,7 @@ if [[ $release == 22.04 ]]; then
     cut_power_guest
     run rc4-recover-config-dns
     run rc4-cleanup
+    run rc4-cleanup rc4-cleanup-repeat
 fi
 run committed-uninstall
 reboot_guest

@@ -209,3 +209,58 @@ func TestRecoverRetriesOnlyUnresolvedValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecoverInterruptedStartRetainsIntentUntilStopped(t *testing.T) {
+	s := testStore(t)
+	s.BootID = "abcd0000-0010-0020-0030-000000000040"
+	const id = "admin-20260101T000000Z-interrupted"
+	before, err := s.getState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(s.BackupRoot, id)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string][]byte{
+		"proxy-cache.conf":    before.upstream,
+		"settings.conf":       before.settings,
+		"nginx-start-boot-id": []byte(s.BootID),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(s.BackupRoot, "pending-start")
+	if err := os.WriteFile(marker, []byte(id), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stops := 0
+	s.StopPrepared = func(context.Context) error {
+		stops++
+		got, err := os.ReadFile(marker)
+		if err != nil || string(got) != id {
+			t.Fatalf("intent was removed before confirming stop: %q %v", got, err)
+		}
+		if stops == 1 {
+			return errors.New("systemd refused the stop job")
+		}
+		return nil
+	}
+	if err := s.Recover(t.Context()); !errors.Is(err, ErrRecoveryFailed) {
+		t.Fatalf("refused stop reported as %v", err)
+	}
+	if err := s.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("record should be removed only after a successful stop: %v", err)
+	}
+	if err := s.Recover(t.Context()); err != nil || stops != 2 {
+		t.Fatalf("completed recovery repeated: stop attempts=%d err=%v", stops, err)
+	}
+	restored, err := s.getState()
+	if err != nil || string(restored.upstream) != string(before.upstream) || string(restored.settings) != string(before.settings) {
+		t.Fatal("start-only recovery changed the committed configuration")
+	}
+}

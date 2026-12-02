@@ -425,7 +425,12 @@ if [[ $action == install ]]; then
 fi
 if [[ -e $journal ]]; then recover_install online; fi
 rm -f -- "$in_progress"
-if systemctl is-active --quiet nginx; then recover_config --recover; else recover_config --recover-before-nginx; fi
+if systemctl is-active --quiet nginx; then
+    recover_config --recover
+else
+    # Keep the online stop callback even while Nginx is activating or retrying.
+    recover_config --recover-without-reload
+fi
 if [[ $action == recover ]]; then exit 0; fi
 
 if [[ $action == rollback || $action == uninstall ]]; then

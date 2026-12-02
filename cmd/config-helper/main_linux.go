@@ -52,16 +52,21 @@ func check(ctx context.Context) error {
 	return nil
 }
 
+func nginxState(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--value", "-p", "ActiveState", "nginx.service")
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LC_ALL=C"}
+	output, err := cmd.Output()
+	return strings.TrimSpace(string(output)), err
+}
+
 func prepare(ctx context.Context, validate func(context.Context) error, recordStart func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--value", "-p", "ActiveState", "nginx.service")
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LC_ALL=C"}
-	state, err := cmd.Output()
+	state, err := nginxState(ctx)
 	if err != nil {
 		return errors.New("Nginx service state is unavailable")
 	}
-	switch strings.TrimSpace(string(state)) {
+	switch state {
 	case "active", "reloading":
 		return nil
 	case "inactive", "failed":
@@ -86,12 +91,16 @@ func prepare(ctx context.Context, validate func(context.Context) error, recordSt
 }
 
 func stopPrepared(ctx context.Context) error {
-	if command(ctx, "/usr/bin/systemctl", "stop", "nginx.service") != nil {
-		log.Println("event=nginx-stop result=restore-failed")
-		return errors.New("Nginx service state could not be restored")
+	// Wait for systemd to replace the pending start or automatic restart job.
+	if command(ctx, "/usr/bin/systemctl", "stop", "--job-mode=replace", "nginx.service") == nil {
+		state, err := nginxState(ctx)
+		if err == nil && (state == "inactive" || state == "failed") {
+			log.Println("event=nginx-stop result=restored")
+			return nil
+		}
 	}
-	log.Println("event=nginx-stop result=restored")
-	return nil
+	log.Println("event=nginx-stop result=restore-failed")
+	return errors.New("Nginx service state could not be restored")
 }
 
 func checkOnDemand(ctx context.Context) error {
@@ -168,7 +177,8 @@ func hostname(ctx context.Context, host string) error {
 func main() {
 	printVersion := flag.Bool("version", false, "print build version")
 	recoverOnly := flag.Bool("recover", false, "recover any pending transaction and exit")
-	beforeStart := flag.Bool("recover-before-nginx", false, "restore and validate pending files before Nginx starts")
+	beforeStart := flag.Bool("recover-before-nginx", false, "recover as the ordered systemd startup gate")
+	withoutReload := flag.Bool("recover-without-reload", false, "recover online without reloading a stopped Nginx")
 	origin := flag.String("set-origin", "", "update only the upstream hostnames")
 	cdn := flag.String("set-cdn", "", "CDN hostname for --set-origin")
 	flag.Parse()
@@ -179,7 +189,8 @@ func main() {
 	if os.Geteuid() != 0 {
 		log.Fatal("configuration helper requires root")
 	}
-	socketMode := !*recoverOnly && !*beforeStart && *origin == ""
+	recovery := *recoverOnly || *beforeStart || *withoutReload
+	socketMode := !recovery && *origin == ""
 	validate := check
 	if socketMode {
 		validate = checkOnDemand
@@ -202,10 +213,11 @@ func main() {
 		BootID:       strings.TrimSpace(string(bootID)),
 		Validate:     validate, Reload: reload, ValidateHost: hostname,
 	}
-	if *beforeStart {
-		// The Nginx start job loads the restored files after validation.
+	if *beforeStart || *withoutReload {
 		s.Reload = func(context.Context) error { return nil }
-		// A gate must not cancel the ordered Nginx start job.
+	}
+	if *beforeStart {
+		// Only the ordered gate must leave the Nginx start job in place.
 		s.StopPrepared = func(context.Context) error { return nil }
 	}
 
@@ -227,7 +239,7 @@ func main() {
 		}
 		log.Fatal(err)
 	}
-	if *recoverOnly || *beforeStart {
+	if recovery {
 		return
 	}
 	if *origin != "" {

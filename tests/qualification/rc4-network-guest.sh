@@ -29,10 +29,11 @@ absent() {
     fi
 }
 measure() {
-    printf 'sample=%s boot_id=%s uptime=%s pending_install=%s pending_config=%s\n' \
+    printf 'sample=%s boot_id=%s uptime=%s pending_install=%s pending_config=%s pending_start=%s\n' \
         "$1" "$(cat /proc/sys/kernel/random/boot_id)" "$(cut -d' ' -f1 /proc/uptime)" \
         "$(test ! -e "$history/pending-install" && echo no || echo yes)" \
-        "$(test ! -e "$config/backups/pending" && echo no || echo yes)"
+        "$(test ! -e "$config/backups/pending" && echo no || echo yes)" \
+        "$(test ! -e "$config/backups/pending-start" && echo no || echo yes)"
     systemctl show nginx.service "$admin" overseas-cache-diagnostics.service \
         -p Id -p ActiveState -p SubState -p Result -p NRestarts -p CPUUsageNSec -p MemoryCurrent
 }
@@ -204,6 +205,44 @@ EOF
     ip -j -4 addr show dev rc4lan | jq -e --arg ip "$address" --argjson prefix "$prefix" \
         'any(.[0].addr_info[]; .local == $ip and .prefixlen == $prefix)'
     systemctl stop "$unit"
+}
+
+lan_status() {
+    local address=$1 peer=$2
+    ip netns exec rc4-dhcp curl --noproxy '*' --silent --show-error --max-time 5 \
+        --cacert "$fixture/admin.crt" --resolve "admin.qualification.invalid:23000:$address" \
+        --interface "$peer" -o /dev/null -w '%{http_code}' "$admin_url/api/session"
+}
+
+add_unapproved_peer() {
+    ip -n rc4-dhcp addr add 192.168.49.10/32 dev rc4peer
+    ip route replace 192.168.49.10/32 dev rc4lan
+}
+
+remove_lan_fixture() {
+    local links namespaces
+    links=$(ip -j link show)
+    if jq -e 'any(.[]; .ifname == "rc4lan")' <<< "$links" >/dev/null; then
+        ip link del rc4lan
+    fi
+    namespaces=$(ip netns list)
+    if awk '$1=="rc4-dhcp" {found=1} END {exit !found}' <<< "$namespaces"; then
+        ip netns del rc4-dhcp
+    fi
+    rm -f /run/systemd/network/05-rc4-test-lan.network
+    networkctl reload
+    ip -j link show | jq -e 'all(.[]; .ifname != "rc4lan")' >/dev/null
+    ip netns list | awk '$1=="rc4-dhcp" {found=1} END {exit found+0}'
+    [[ ! -e /run/systemd/network/05-rc4-test-lan.network ]]
+}
+
+nginx_stopped() {
+    local state jobs
+    state=$(systemctl show --value -p ActiveState nginx.service) || return 1
+    [[ $state == inactive || $state == failed ]] || return 1
+    [[ $(systemctl show --value -p MainPID nginx.service) == 0 ]] || return 1
+    jobs=$(systemctl list-jobs --no-legend --no-pager) || return 1
+    awk '$2=="nginx.service" {found=1} END {exit found+0}' <<< "$jobs"
 }
 
 case "$1" in
@@ -417,6 +456,113 @@ rc4-offline-lan)
     measure rc4-offline-lan
     echo 'PASS real DHCP LAN TLS login, live diagnostics, configuration read, denied peer and failed offline mutation'
     ;;
+rc4-management-boundaries)
+    # Keep a verified peer and a denied peer connected to the old listener.
+    lease "$old" 21 192.168.40.1
+    wait_until 8 listener "$old"
+    add_unapproved_peer
+    signals=$(mktemp -d)
+    ip netns exec rc4-dhcp python3 ./rc4-lan-peer.py "$old" "$fixture/admin.crt" "$signals" &
+    peer_process=$!
+    wait_until 10 test -e "$signals/ready"
+    lease "$same" 21 192.168.40.1
+    add_unapproved_peer
+    wait_until 10 listener "$same"
+    absent listener "$old"
+    touch "$signals/migrated"
+    wait "$peer_process"
+    [[ $(lan_status "$same" 192.168.40.1) == 200 ]]
+    [[ $(lan_status "$same" 192.168.49.10) == 403 ]]
+    absent lan_status "$old" 192.168.40.1
+    cmp "$config/admin-v2.env" "$fixture/rc4-admin-fixed"
+    ip route del 192.168.49.10/32 dev rc4lan
+    rm -- "$signals/ready" "$signals/migrated"
+    rmdir -- "$signals"
+    echo 'PASS established TLS connections keep their ACL outcome or disconnect, and fresh connections use only the authorized migrated listener'
+
+    # An explicit /32 for the new local address can permit a proven same-subnet
+    # move. Other hosts in that subnet stay outside the original /32 ACL.
+    lease "$old" 21 192.168.40.1
+    sed -E "s@^OVERSEAS_ADMIN_ALLOWED_NETWORKS=.*@OVERSEAS_ADMIN_ALLOWED_NETWORKS=$same/32@" \
+        "$fixture/rc4-admin-fixed" > "$fixture/rc4-admin-strict"
+    install -m 0600 "$fixture/rc4-admin-strict" "$config/admin-v2.env"
+    systemctl restart "$admin"
+    wait_until 8 listener "$old"
+    [[ $(lan_status "$old" 192.168.40.1) == 403 ]]
+    lease "$same" 21 192.168.40.1
+    wait_until 8 login_at "$same"
+    absent listener "$old"
+    [[ $(lan_status "$same" 192.168.40.1) == 403 ]]
+    cmp "$config/admin-v2.env" "$fixture/rc4-admin-strict"
+
+    # A /32 for the old management peer does not authorize the new bind.
+    lease "$old" 21 192.168.40.1
+    sed -E 's@^OVERSEAS_ADMIN_ALLOWED_NETWORKS=.*@OVERSEAS_ADMIN_ALLOWED_NETWORKS=192.168.40.1/32@' \
+        "$fixture/rc4-admin-fixed" > "$fixture/rc4-admin-strict"
+    install -m 0600 "$fixture/rc4-admin-strict" "$config/admin-v2.env"
+    systemctl restart "$admin"
+    wait_until 8 listener "$old"
+    [[ $(lan_status "$old" 192.168.40.1) == 200 ]]
+    lease "$same" 21 192.168.40.1
+    wait_until 8 absent listener "$old"
+    absent listener "$same"
+    absent lan_status "$same" 192.168.40.1
+    login_at 127.0.0.1
+    cmp "$config/admin-v2.env" "$fixture/rc4-admin-strict"
+    echo 'PASS strict /32 ACL permits only specifically authorized replacement or falls back to loopback'
+    # Exercise cleanup while all three temporary network objects exist.
+    ip link show dev rc4lan >/dev/null
+    test -e /run/systemd/network/05-rc4-test-lan.network
+    ip netns list | awk '$1=="rc4-dhcp" { found=1 } END { exit !found }'
+    remove_lan_fixture
+    echo 'PASS cleanup removed a live fixture interface, namespace and networkd file'
+    ;;
+rc4-stage-cold-dhcp)
+    install -m 0600 "$fixture/rc4-admin-fixed" "$config/admin-v2.env"
+    lease "$old" 21 192.168.40.1
+    systemctl restart "$admin"
+    wait_until 8 login_at "$old"
+    stable_files > "$fixture/rc4-before.sha256"
+    cat > /etc/systemd/system/qual-rc4-cold-lease.service <<'EOF'
+[Unit]
+After=systemd-networkd.service
+Before=overseas-cache-admin.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /home/qualification/rc4-network.sh rc4-cold-lease
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable qual-rc4-cold-lease.service
+    ;;
+rc4-cold-lease)
+    lease "$same" 21 192.168.40.1
+    ;;
+rc4-verify-cold-dhcp)
+    wait_until 45 systemctl is-active --quiet qual-rc4-cold-lease.service
+    wait_until 15 systemctl is-active --quiet "$admin"
+    dhcp_done=$(systemctl show --value -p ExecMainExitTimestampMonotonic qual-rc4-cold-lease.service)
+    admin_started=$(systemctl show --value -p ExecMainStartTimestampMonotonic "$admin")
+    [[ $dhcp_done =~ ^[1-9][0-9]*$ && $admin_started =~ ^[1-9][0-9]*$ ]]
+    (( dhcp_done < admin_started ))
+    journalctl -b -u "qual-rc4-dhcp@$same.service" --no-pager --grep 'DHCPACK' | grep -F "DHCPACK(rc4peer) $same"
+    wait_until 8 listener "$same"
+    absent listener "$old"
+    [[ $(lan_status "$same" 192.168.40.1) == 200 ]]
+    login_at 127.0.0.1
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    systemctl disable --now qual-rc4-cold-lease.service
+    rm /etc/systemd/system/qual-rc4-cold-lease.service
+    systemctl daemon-reload
+    dns_hosts both
+    wait_until 38 health
+    measure rc4-cold-dhcp
+    echo 'PASS cold boot received the replacement DHCP lease before Admin started and retained ACL and TLS'
+    ;;
 rc4-config-service-intent)
     dns_hosts both
     local_session
@@ -454,6 +600,73 @@ EOF
         --grep 'Qualification:|event=nginx-(check|start|stop|reload)'
     measure rc4-config-service-intent
     echo 'PASS manual stop, read, invalid input, rejected candidate, failed reload, and authorized successful start'
+    ;;
+rc4-online-start-recovery)
+    dns_hosts both
+    local_session
+    systemctl stop nginx
+    nginx_stopped
+    stable_files > "$fixture/rc4-before.sha256"
+    boot=$(cat /proc/sys/kernel/random/boot_id)
+    install -d /etc/systemd/system/nginx.service.d
+    cat > /etc/systemd/system/nginx.service.d/qualification-hold-start.conf <<'EOF'
+[Service]
+ExecStartPre=/bin/bash /etc/qual-boot/rc4-hold-start
+EOF
+    cat > "$fixture/rc4-hold-start" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+while [[ ! -e /run/qual-rc4-fail-start ]]; do
+    sleep 0.2
+done
+exit 1
+EOF
+    cat > /etc/systemd/system/nginx.service.d/qualification-refuse-stop.conf <<'EOF'
+[Unit]
+RefuseManualStop=yes
+EOF
+    systemctl daemon-reload
+    submit_config rc4-qualification-online-interrupted </dev/null > "$fixture/rc4-online-response" 2>&1 &
+    wait_until 18 test -s "$config/backups/pending-start"
+    wait_until 10 bash -c '[[ $(systemctl show --value -p SubState nginx.service) == start-pre ]]'
+    [[ ! -e $config/backups/pending ]]
+    cp "$config/backups/pending-start" "$fixture/rc4-marker-before-stop"
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    systemctl kill --signal=SIGKILL --kill-who=main overseas-cache-config.service
+    wait_until 10 bash -c '[[ $(systemctl show --value -p MainPID overseas-cache-config.service) == 0 ]]'
+    measure rc4-start-intent-helper-killed
+    # The actual systemd stop job is refused while the saved intent exists.
+    if bash "$package/scripts/install-admin.sh" recover > "$fixture/rc4-recovery-refused" 2>&1; then
+        echo 'Online recovery cleared stop intent despite a refused stop' >&2
+        exit 1
+    fi
+    grep -F 'event=nginx-stop result=restore-failed' "$fixture/rc4-recovery-refused"
+    cmp "$fixture/rc4-marker-before-stop" "$config/backups/pending-start"
+    [[ ! -e $config/backups/pending ]]
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    flock -n "$history/install.lock" true
+    flock -n "$config/.config.lock" true
+    rm /etc/systemd/system/nginx.service.d/qualification-refuse-stop.conf
+    systemctl daemon-reload
+    touch /run/qual-rc4-fail-start
+    wait_until 8 bash -c '[[ $(systemctl show --value -p SubState nginx.service) == auto-restart ]]'
+    measure rc4-start-intent-auto-restart
+    bash "$package/scripts/install-admin.sh" recover
+    nginx_stopped
+    assert_clear
+    rm /etc/systemd/system/nginx.service.d/qualification-hold-start.conf /run/qual-rc4-fail-start
+    systemctl daemon-reload
+    retry_count=$(systemctl show --value -p NRestarts nginx.service)
+    # An uncancelled retry would now start the real Nginx configuration.
+    sleep 22
+    nginx_stopped
+    [[ $(systemctl show --value -p NRestarts nginx.service) == "$retry_count" ]]
+    [[ $(cat /proc/sys/kernel/random/boot_id) == "$boot" ]]
+    absent health
+    stable_files | cmp "$fixture/rc4-before.sha256" -
+    assert_clear
+    measure rc4-start-intent-restored
+    echo 'PASS same-boot interrupted pending-start, refused stop retention and auto-restart cancellation'
     ;;
 rc4-stage-interrupted-install)
     stable_files > "$fixture/rc4-before.sha256"
@@ -507,14 +720,24 @@ rc4-cleanup)
     install -m 0600 "$fixture/rc4-admin-original" "$config/admin-v2.env"
     systemctl restart "$admin"
     systemctl stop qual-rc4-dns.service
+    [[ $(systemctl show --value -p ActiveState qual-rc4-dns.service) == inactive ]]
     cp "$fixture/rc4-hosts-original" /etc/hosts
     cp "$fixture/rc4-nsswitch-original" /etc/nsswitch.conf
-    rm /etc/resolv.conf
-    cp -a "$fixture/rc4-resolv-original" /etc/resolv.conf
-    ip link del rc4lan
-    ip netns del rc4-dhcp
-    rm /run/systemd/network/05-rc4-test-lan.network
-    networkctl reload
+    cp -aT --remove-destination "$fixture/rc4-resolv-original" /etc/resolv.conf
+    cmp "$fixture/rc4-hosts-original" /etc/hosts
+    cmp "$fixture/rc4-nsswitch-original" /etc/nsswitch.conf
+    if [[ -L $fixture/rc4-resolv-original ]]; then
+        [[ -L /etc/resolv.conf && $(readlink /etc/resolv.conf) == "$(readlink "$fixture/rc4-resolv-original")" ]]
+    else
+        [[ ! -L /etc/resolv.conf ]]
+        cmp "$fixture/rc4-resolv-original" /etc/resolv.conf
+    fi
+    remove_lan_fixture
+    cmp "$config/admin-v2.env" "$fixture/rc4-admin-original"
+    wait_until 12 login_at 127.0.0.1
+    health
+    assert_clear
+    echo 'PASS guest cleanup removed LAN fixture and restored Admin, resolver and healthy services'
     ;;
 *) exit 2 ;;
 esac
