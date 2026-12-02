@@ -7,7 +7,6 @@ on:
         description: Candidate or final package label. Assets remain run Artifacts.
         type: string
         required: true
-        default: v2.0.0-rc.3
       tree:
         description: Full expected Git tree SHA for the selected commit
         type: string
@@ -24,7 +23,7 @@ jobs:
     env:
       EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
       EXPECTED_TREE: ${{ inputs.tree }}
-      VERSION: ${{ inputs.version || 'v2.0.0-rc.3' }}
+      VERSION: ${{ inputs.version || github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -44,8 +43,10 @@ jobs:
           git rev-parse HEAD 'HEAD^{tree}'
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             [[ $EXPECTED_TREE =~ ^[0-9a-f]{40}$ && $EXPECTED_TREE == "$tree" ]]
+            [[ $VERSION =~ ^v2[.]0[.]0(-rc[.][1-9][0-9]*)?$ ]]
+          else
+            [[ $VERSION == "$EXPECTED" ]]
           fi
-          [[ $VERSION =~ ^v2[.]0[.]0(-rc[.][1-9][0-9]*)?$ ]]
           go mod verify
           fixture=systemd/untracked-package-negative-fixture.txt
           printf '%s\n' 'untracked file must stay outside the release' > "$fixture"
@@ -104,7 +105,7 @@ jobs:
     timeout-minutes: 36
     env:
       EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
-      QUAL_VERSION: ${{ inputs.version || 'v2.0.0-rc.3' }}
+      QUAL_VERSION: ${{ inputs.version || github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
