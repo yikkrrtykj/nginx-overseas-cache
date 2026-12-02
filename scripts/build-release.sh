@@ -38,6 +38,7 @@ for arch in amd64 arm64; do
         systemd/v2/overseas-cache-config.service \
         systemd/v2/overseas-cache-config.socket \
         systemd/v2/overseas-cache-diagnostics.service \
+        systemd/v2/overseas-cache-nginx-check.service \
         systemd/v2/overseas-cache-recovery.service \
         systemd/v2/recovery.conf \
         systemd/v2/ws-fanout.service \

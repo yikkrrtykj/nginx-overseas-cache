@@ -30,4 +30,4 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ReadWritePaths=/etc/nginx/conf.d /etc/nginx/overseas-cache
 ReadWritePaths=/var/log/nginx /var/log/overseas-cache /var/cache/nginx
-ReadWritePaths=-/var/lib/nginx /run/nginx.pid
+ReadWritePaths=-/var/lib/nginx

@@ -37,6 +37,7 @@ legacy_lock=/run/overseas-cache-admin.lock
 units=(ws-fanout.service overseas-cache-admin.service overseas-cache-config.service overseas-cache-config.socket overseas-cache-diagnostics.service)
 paths=("$upstream" "$site" "$enabled" "$etc/settings.conf" "$etc/admin-password.json"
     "$etc/admin-v2.env" "$state_password" "$app" "$nginx_startup"
+    /etc/systemd/system/overseas-cache-nginx-check.service
     /etc/logrotate.d/overseas-cache-v2)
 for unit in "${units[@]}"; do paths+=("/etc/systemd/system/$unit"); done
 for cmd in nginx systemctl flock install runuser awk dpkg tar sha256sum; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
@@ -563,6 +564,8 @@ for unit in "${units[@]}"; do
     install_atomic "$source_dir/systemd/v2/$unit" "/etc/systemd/system/$unit" 0644
 done
 install_atomic "$source_dir/systemd/v2/nginx-startup.conf" "$nginx_startup" 0644
+install_atomic "$source_dir/systemd/v2/overseas-cache-nginx-check.service" \
+    /etc/systemd/system/overseas-cache-nginx-check.service 0644
 
 cat > "$workspace/logrotate" <<'EOF'
 /var/log/overseas-cache/traffic.log {

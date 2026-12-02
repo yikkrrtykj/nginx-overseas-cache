@@ -46,13 +46,13 @@ func check(ctx context.Context) error {
 	return nil
 }
 
-func prepare(ctx context.Context) error {
+func prepare(ctx context.Context, validate func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
 	if command(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "nginx.service") == nil {
 		return nil
 	}
-	if err := check(ctx); err != nil {
+	if err := validate(ctx); err != nil {
 		return err
 	}
 	// The unchanged committed configuration comes up under the ordinary
@@ -63,6 +63,19 @@ func prepare(ctx context.Context) error {
 		return errors.New("Nginx could not be started with the committed configuration")
 	}
 	log.Println("event=nginx-start result=ok")
+	return nil
+}
+
+func checkOnDemand(ctx context.Context) error {
+	// nginx -t opens the configured PID file read/write, even when Nginx is
+	// stopped. A fixed on-demand unit performs just that check; the RPC helper
+	// never gains write access to /run.
+	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	defer cancel()
+	if err := command(ctx, "/usr/bin/systemctl", "start", "overseas-cache-nginx-check.service"); err != nil {
+		log.Println("event=nginx-check result=validation-service-failed")
+		return errors.New("Nginx check failed; inspect overseas-cache-nginx-check.service locally")
+	}
 	return nil
 }
 
@@ -138,6 +151,11 @@ func main() {
 	if os.Geteuid() != 0 {
 		log.Fatal("configuration helper requires root")
 	}
+	socketMode := !*recoverOnly && !*beforeStart && *origin == ""
+	validate := check
+	if socketMode {
+		validate = checkOnDemand
+	}
 
 	s := &configstore.Store{
 		UpstreamPath:            "/etc/nginx/conf.d/proxy-cache.conf",
@@ -145,8 +163,8 @@ func main() {
 		BackupRoot:              "/etc/nginx/overseas-cache/backups",
 		LockPath:                "/etc/nginx/overseas-cache/.config.lock",
 		InstallationJournalPath: "/var/lib/overseas-cache-installer/pending-install",
-		Prepare:                 prepare,
-		Validate:                check, Reload: reload, ValidateHost: hostname,
+		Prepare:                 func(ctx context.Context) error { return prepare(ctx, validate) },
+		Validate:                validate, Reload: reload, ValidateHost: hostname,
 	}
 	if *beforeStart {
 		// The Nginx start job loads the restored files after validation.
@@ -160,7 +178,6 @@ func main() {
 	cancel()
 	// During an installation trial the socket may activate the helper. Keep
 	// it available to reject requests until the installer commits or recovers.
-	socketMode := !*recoverOnly && !*beforeStart && *origin == ""
 	if err != nil && !(socketMode && errors.Is(err, configstore.ErrInstallationPending)) {
 		log.Fatal(err)
 	}
