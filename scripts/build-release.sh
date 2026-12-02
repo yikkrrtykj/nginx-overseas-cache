@@ -33,6 +33,7 @@ for arch in amd64 arm64; do
         nginx/conf.d/proxy-cache.conf \
         nginx/settings.conf.example \
         nginx/sites-available/overseas-cache \
+        systemd/v2/nginx-startup.conf \
         systemd/v2/overseas-cache-admin.service \
         systemd/v2/overseas-cache-config.service \
         systemd/v2/overseas-cache-config.socket \

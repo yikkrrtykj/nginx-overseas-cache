@@ -1,7 +1,7 @@
 [Unit]
 Description=Overseas Cache Nginx configuration helper
-Requires=overseas-cache-config.socket nginx.service
-After=nginx.service overseas-cache-config.socket
+Requires=overseas-cache-config.socket
+After=overseas-cache-config.socket
 
 [Service]
 Type=simple

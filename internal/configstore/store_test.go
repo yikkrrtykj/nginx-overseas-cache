@@ -29,6 +29,23 @@ func testStore(t *testing.T) *Store {
 func draft() Changes {
 	return Changes{OriginHost: "origin.example", CDNHost: "cdn.example", ChannelID: "after", AccountID: "account"}
 }
+
+func TestPrepareFailureDoesNotPublishAConfigurationTransaction(t *testing.T) {
+	s := testStore(t)
+	want := errors.New("committed service failed to start")
+	s.Prepare = func(context.Context) error {
+		if _, err := os.Stat(filepath.Join(s.BackupRoot, "pending")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("start acquired the recovery gate after a pending marker: %v", err)
+		}
+		return want
+	}
+	if result, err := s.Apply(t.Context(), draft()); !errors.Is(err, want) || result.Backup != "" || result.Changed {
+		t.Fatalf("apply = %+v, %v", result, err)
+	}
+	if result, err := s.Get(t.Context()); err != nil || result.Config.ChannelID != "before" {
+		t.Fatalf("original configuration = %+v, %v", result, err)
+	}
+}
 func TestApplyRetainsTokenAndExplicitRollback(t *testing.T) {
 	s := testStore(t)
 	before, err := s.Get(t.Context())

@@ -17,6 +17,7 @@ import (
 type Store struct {
 	UpstreamPath, SettingsPath, BackupRoot, LockPath string
 	InstallationJournalPath                          string
+	Prepare                                          func(context.Context) error
 	Validate, Reload                                 func(context.Context) error
 	ValidateHost                                     func(context.Context, string) error
 	mu                                               sync.Mutex
@@ -133,7 +134,7 @@ func (s *Store) apply(ctx context.Context, resolve func(Config) (Changes, error)
 			return err
 		}
 		after := state{upstream, RenderSettings(changes.ChannelID, changes.AccountID, changes.Token)}
-		result.Backup, err = s.transact(before, after)
+		result.Backup, err = s.transact(ctx, before, after)
 		result.Changed = err == nil
 		return err
 	})
@@ -172,7 +173,7 @@ func (s *Store) Rollback(ctx context.Context, id string) (Result, error) {
 		if err != nil {
 			return err
 		}
-		result.Backup, err = s.transact(before, state{upstream, RenderSettings(target.ChannelID, target.AccountID, token)})
+		result.Backup, err = s.transact(ctx, before, state{upstream, RenderSettings(target.ChannelID, target.AccountID, token)})
 		result.Changed = err == nil
 		return err
 	})
@@ -232,7 +233,14 @@ func (s *Store) lifecycle() error {
 	return s.Reload(ctx)
 }
 
-func (s *Store) transact(before, after state) (string, error) {
+func (s *Store) transact(ctx context.Context, before, after state) (string, error) {
+	// Start a stopped service before writing a pending marker. Starting it
+	// afterward would invoke the boot recovery gate under this same lock.
+	if s.Prepare != nil {
+		if err := s.Prepare(ctx); err != nil {
+			return "", err
+		}
+	}
 	dir, err := os.MkdirTemp(s.BackupRoot, time.Now().UTC().Format("admin-20060102T150405Z-"))
 	if err != nil {
 		return "", errors.New("创建配置备份失败")

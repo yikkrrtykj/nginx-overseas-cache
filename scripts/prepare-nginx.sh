@@ -145,7 +145,12 @@ if ! nginx -t -q; then
     fi
     die "Nginx configuration did not validate; use the protected backup and review the package transition"
 fi
-systemctl enable --now nginx
-systemctl reload nginx
+systemctl enable nginx
+if systemctl is-active --quiet nginx; then
+    systemctl reload nginx
+else
+    systemctl start nginx
+fi
+systemctl is-active --quiet nginx
 nginx -v
 printf 'Nginx ready. Protected configuration and package inventory: %s\n' "$backup"

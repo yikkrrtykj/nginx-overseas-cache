@@ -32,7 +32,7 @@ func known(s string, options ...string) string {
 }
 
 func (r *Report) collectServices(ctx context.Context) {
-	args := []string{"--no-pager", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState", "-p", "Result", "-p", "MainPID"}
+	args := []string{"--no-pager", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState", "-p", "Result", "-p", "MainPID", "-p", "NRestarts"}
 	for _, u := range units {
 		args = append(args, u.name)
 	}
@@ -40,7 +40,7 @@ func (r *Report) collectServices(ctx context.Context) {
 	records := make(map[string]map[string]string)
 	if ctx.Err() == nil {
 		for _, block := range strings.Split(out, "\n\n") {
-			v := assignments(block, "Id", "LoadState", "ActiveState", "Result", "MainPID")
+			v := assignments(block, "Id", "LoadState", "ActiveState", "Result", "MainPID", "NRestarts")
 			if v["Id"] != "" {
 				records[v["Id"]] = v
 			}
@@ -69,6 +69,9 @@ func (r *Report) collectServices(ctx context.Context) {
 				s.State = Warn
 			}
 			s.PID, _ = strconv.Atoi(v["MainPID"])
+			if count, err := strconv.ParseUint(v["NRestarts"], 10, 64); err == nil {
+				s.Restarts = &count
+			}
 			if s.PID > 0 {
 				process(&s, u.binary)
 			}

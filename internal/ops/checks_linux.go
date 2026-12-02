@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -125,8 +126,8 @@ func (r *Report) management(ctx context.Context) {
 	policy := managementPolicy(string(data))
 	if err := policy.Validate(); err != nil {
 		r.add("management", Fail, err.Error(), "Review the explicit management bind, subnet ACL and HTTP or TLS settings")
-	} else if policy.Interface != "" && !policy.CurrentLAN().IsValid() {
-		r.add("management", Warn, "Approved management subnet is not currently assigned; loopback remains available", "Confirm the interface and DHCP lease")
+	} else if policy.ManagedLAN() && !policy.CurrentLAN().IsValid() {
+		r.add("management", Warn, "The configured management address or approved subnet is unavailable", "Confirm the lease and interface; check the owned loopback listener or the Admin unit journal")
 	} else {
 		r.add("management", Pass, "Configured management listener and ACL policy are valid", "Verify actual reachability on the approved management network")
 		if address := policy.CurrentLAN(); r.Mode == "doctor" && address.IsValid() {
@@ -139,6 +140,17 @@ func (r *Report) management(ctx context.Context) {
 			default:
 				r.add("management-listener", Pass, "Admin owns the listener on the current approved LAN address", "")
 			}
+		}
+	}
+	if r.Mode == "doctor" && policy.ManagedLAN() {
+		active, known := adminLANListener(ctx, netip.MustParseAddr("127.0.0.1"))
+		switch {
+		case !known:
+			r.add("management-loopback", Unknown, "The loopback listener could not be inspected", "Run Doctor as root with iproute2 installed")
+		case !active:
+			r.add("management-loopback", Warn, "Admin does not own the loopback socket", "Inspect the Admin unit and port ownership")
+		default:
+			r.add("management-loopback", Pass, "Admin owns the loopback socket", "")
 		}
 	}
 	cert, key := policy.Certificate, policy.Key

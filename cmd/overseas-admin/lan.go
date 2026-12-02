@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/management"
@@ -19,7 +20,16 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var listener net.Listener
-	var current, loggedFailure netip.Addr
+	var current netip.Addr
+	var observed management.Candidate
+	last := ""
+	announce := func(reason string, effective netip.Addr) {
+		message := reason + " effective=" + effective.String()
+		if message != last {
+			log.Printf("event=management-binding reason=%s configured=%s", message, policy.Host)
+			last = message
+		}
+	}
 	var stopped <-chan struct{}
 	defer func() {
 		if listener != nil {
@@ -27,7 +37,11 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 		}
 	}()
 	for {
-		addr := policy.CurrentLAN()
+		candidate, reason := policy.ObserveLAN(observed)
+		addr := candidate.Address
+		if reason == "fixed-lan" {
+			observed = candidate
+		}
 		if addr != current {
 			if listener != nil {
 				_ = listener.Close()
@@ -37,16 +51,16 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 			if addr.IsValid() {
 				socket, err := net.Listen("tcp4", net.JoinHostPort(addr.String(), strconv.Itoa(port)))
 				if err != nil {
-					if loggedFailure != addr {
-						log.Printf("bind trusted LAN Admin at %s:%d: %v", addr, port, err)
-						loggedFailure = addr
+					reason := "lan-bind-failed"
+					if errors.Is(err, syscall.EADDRINUSE) {
+						reason = "lan-port-in-use"
 					}
+					announce(reason, netip.MustParseAddr("127.0.0.1"))
 				} else {
-					loggedFailure = netip.Addr{}
 					listener, current = socket, addr
 					done := make(chan struct{})
 					stopped = done
-					log.Printf("trusted LAN Admin listening on %s", socket.Addr())
+					announce(reason, addr)
 					go func() {
 						defer close(done)
 						var serveErr error
@@ -62,6 +76,9 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 					}()
 				}
 			}
+		}
+		if !addr.IsValid() {
+			announce(reason, netip.MustParseAddr("127.0.0.1"))
 		}
 		select {
 		case <-ctx.Done():

@@ -106,7 +106,7 @@ login "$password"
 sudo "$ops" management-summary > artifacts/install/management-conflict-summary.txt
 grep -Fx 'Management URL: http://127.0.0.1:23000/' artifacts/install/management-conflict-summary.txt
 grep -F 'Management LAN: unavailable;' artifacts/install/management-conflict-summary.txt
-sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'bind trusted LAN Admin at 172\.31\.200\.1:23000'
+sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'event=management-binding reason=lan-port-in-use effective=127\.0\.0\.1'
 sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-listener" and .state=="WARN")'
 sudo systemctl stop rc3-conflicting-admin-port.service
 peer_curl() {
@@ -230,7 +230,9 @@ echo 'Fresh V2, Go services, no V1 venv, Recovery Gate, and Nginx TLS/cache pass
 install
 check_services
 login "$password"
+sudo systemctl stop nginx
 curl_local -b "$tmp/cookies" "http://$admin/api/v2/config" > "$tmp/config"
+[[ $(systemctl show -p ActiveState --value nginx.service) == inactive ]]
 nonce=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])' < "$tmp/config")
 curl --noproxy '*' --fail-with-body --silent --show-error --max-time 75 -b "$tmp/cookies" -H "Origin: http://$admin" -H "X-CSRF-Token: $nonce" -H 'Content-Type: application/json' \
     --data '{"originHost":"origin-v2.example","cdnHost":"cdn-v2.example","channelId":"fixture","accountId":"render","token":"synthetic-installed-token"}' \
@@ -249,6 +251,8 @@ curl --noproxy '*' --fail-with-body --silent --show-error --max-time 75 -b "$tmp
         exit 1
     }
 python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and r["backup"] and r["config"]["tokenPresent"]; assert "token" not in r["config"]' < "$tmp/saved"
+systemctl is-active --quiet nginx
+sudo journalctl -u overseas-cache-config.service --no-pager --grep 'event=nginx-start result=ok'
 sudo systemctl restart overseas-cache-admin.service ws-fanout.service
 check_services
 login "$password"

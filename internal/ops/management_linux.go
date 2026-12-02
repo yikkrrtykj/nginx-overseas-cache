@@ -100,7 +100,8 @@ func ManagementSummary() (string, error) {
 	renderer := management.Discover("auto").Address
 	managementHost := p.Host
 	warning := ""
-	if p.Interface != "" {
+	if p.ManagedLAN() {
+		managementHost = "127.0.0.1"
 		warning = "Management LAN: unavailable; use loopback or inspect the Admin unit and its port and interface.\n"
 		if addr := p.CurrentLAN(); addr.IsValid() {
 			renderer = addr

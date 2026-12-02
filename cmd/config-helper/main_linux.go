@@ -30,10 +30,39 @@ func command(ctx context.Context, path string, args ...string) error {
 func check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	if err := command(ctx, "/usr/sbin/nginx", "-t", "-q"); err != nil {
-		log.Println("nginx configuration test failed")
-		return errors.New("Nginx check failed")
+	cmd := exec.CommandContext(ctx, "/usr/sbin/nginx", "-t", "-q")
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LC_ALL=C"}
+	if _, err := cmd.Output(); err != nil {
+		cause := "invalid-configuration"
+		var exit *exec.ExitError
+		if ctx.Err() != nil {
+			cause = "validation-timeout"
+		} else if errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "host not found in upstream") {
+			cause = "upstream-dns-unavailable"
+		}
+		log.Printf("event=nginx-check result=%s", cause)
+		return errors.New("Nginx check failed: " + cause)
 	}
+	return nil
+}
+
+func prepare(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	defer cancel()
+	if command(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "nginx.service") == nil {
+		return nil
+	}
+	if err := check(ctx); err != nil {
+		return err
+	}
+	// The unchanged committed configuration comes up under the ordinary
+	// unit. A later reload must still observe a fresh worker to commit.
+	if command(ctx, "/usr/bin/systemctl", "start", "nginx.service") != nil ||
+		command(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "nginx.service") != nil {
+		log.Println("event=nginx-start result=failed")
+		return errors.New("Nginx could not be started with the committed configuration")
+	}
+	log.Println("event=nginx-start result=ok")
 	return nil
 }
 
@@ -54,7 +83,7 @@ func children() (string, map[string]bool) {
 func reload(ctx context.Context) error {
 	pid, before := children()
 	if pid == "" || command(ctx, "/usr/bin/systemctl", "reload", "nginx.service") != nil {
-		log.Println("nginx reload command failed")
+		log.Println("event=nginx-reload result=failed")
 		return errors.New("Nginx reload failed")
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -73,7 +102,7 @@ func reload(ctx context.Context) error {
 		}
 		select {
 		case <-waitCtx.Done():
-			log.Println("nginx did not report a fresh worker")
+			log.Println("event=nginx-reload result=worker-unconfirmed")
 			return errors.New("Nginx reload could not be confirmed")
 		case <-tick.C:
 		}
@@ -116,6 +145,7 @@ func main() {
 		BackupRoot:              "/etc/nginx/overseas-cache/backups",
 		LockPath:                "/etc/nginx/overseas-cache/.config.lock",
 		InstallationJournalPath: "/var/lib/overseas-cache-installer/pending-install",
+		Prepare:                 prepare,
 		Validate:                check, Reload: reload, ValidateHost: hostname,
 	}
 	if *beforeStart {

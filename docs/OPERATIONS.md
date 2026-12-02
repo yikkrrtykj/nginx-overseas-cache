@@ -1,5 +1,33 @@
 # Preflight, Doctor and troubleshooting
 
+## Startup recovery and management leases
+
+The managed Nginx unit retries a failed start at a 10-second interval. It uses
+the system resolver and the existing upstream, TLS, and cache configuration.
+A deliberate `systemctl stop nginx` cancels retries. The Admin and diagnostics
+services can operate independently while Nginx is unavailable. A pending install
+or configuration transaction still invokes the Recovery Gate before serving.
+Inspect a retained transaction with `overseas-ops doctor --deep` and use the
+verified package's `install-admin.sh recover` when recovery requires operator action.
+
+An explicit install or authenticated configuration change can start stopped
+Nginx after a configuration check. An authenticated configuration read leaves
+the service state alone. An installation rollback restores the pre-install
+service intent when the snapshot records it. Historical snapshots have the
+activation behavior of the earlier installer.
+
+An existing private IPv4 management address remains in service while assigned.
+An address from a unique interface can replace it within the original subnet
+when the exact subnet is present in the existing ACL or was observed by the
+current Admin process. After a cold boot with only broad historical ACLs,
+Admin uses loopback until the management interface and subnet can be verified.
+Cross-subnet leases, ambiguity, and LAN port conflicts also leave authenticated
+loopback access available. The managed policy file, TLS identity and LAN ACL
+remain in place. Logs from `journalctl -u overseas-cache-admin` identify the
+decision and effective bind. Doctor reports socket ownership and automatic
+restart counts. A TLS fallback still requires the configured certificate's
+name and trust chain, including when accessed via SSH forwarding.
+
 Run the checks with the exact Linux package extracted alongside its archive and trusted
 `SHA256SUMS`. Use the platform binary in the package or the installed command at
 `/opt/overseas-cache-v2/bin/overseas-ops`.
