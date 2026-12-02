@@ -106,7 +106,7 @@ login "$password"
 sudo "$ops" management-summary > artifacts/install/management-conflict-summary.txt
 grep -Fx 'Management URL: http://127.0.0.1:23000/' artifacts/install/management-conflict-summary.txt
 grep -F 'Management LAN: unavailable;' artifacts/install/management-conflict-summary.txt
-sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'event=management-binding reason=lan-port-in-use effective=127\.0\.0\.1'
+sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'event=management-binding scope=lan reason=port-in-use effective=unavailable'
 sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-listener" and .state=="WARN")'
 sudo systemctl stop rc3-conflicting-admin-port.service
 peer_curl() {
@@ -117,6 +117,21 @@ peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$manageme
 sudo "$ops" management-summary | grep -Fx "Management URL: http://$management:23000/"
 [[ $(peer_curl --interface 172.31.201.2 -o /dev/null -w '%{http_code}' "http://$management:23000/login") == 403 ]]
 login "$password"
+sudo systemctl stop overseas-cache-admin
+sudo systemd-run --unit rc4-conflicting-loopback --quiet /usr/bin/python3 -c \
+    'import socket,time;s=socket.socket();s.bind(("127.0.0.1",23000));s.listen();time.sleep(60)'
+for _ in {1..15}; do
+    if sudo ss -4 -ltnp 'sport = :23000' | grep -F '127.0.0.1:23000' | grep -F python3 >/dev/null; then break; fi
+    sleep 0.2
+done
+sudo ss -4 -ltnp 'sport = :23000' | grep -F '127.0.0.1:23000' | grep -F python3 >/dev/null
+sudo systemctl start overseas-cache-admin
+peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$management:23000/login" >/dev/null
+sudo "$ops" management-summary | grep -Fx "Management URL: http://$management:23000/"
+sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-loopback" and .state=="WARN")'
+systemctl is-active --quiet rc4-conflicting-loopback.service
+sudo systemctl stop rc4-conflicting-loopback.service
+curl_local --retry 6 --retry-connrefused --retry-delay 1 "http://$admin/healthz" >/dev/null
 sudo ip addr del 172.31.200.1/24 dev rc3-admin
 sudo ip addr add 172.31.200.3/24 dev rc3-admin
 peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://172.31.200.3:23000/login" >/dev/null

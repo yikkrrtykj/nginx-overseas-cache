@@ -593,6 +593,7 @@ nginx_activate || die 'Nginx validation or activation failed'
 for service in ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service overseas-cache-diagnostics.service; do
     systemctl is-active --quiet "$service" || die "unit failed to start: $service"
 done
+"$app/bin/overseas-ops" management-health || { event management-binding no-owned-endpoint; die 'Admin listener is not ready'; }
 if command -v curl >/dev/null; then
     curl --noproxy '*' --fail --silent --show-error --retry 5 --retry-connrefused \
         --max-time 2 http://127.0.0.1:3001/healthz >/dev/null

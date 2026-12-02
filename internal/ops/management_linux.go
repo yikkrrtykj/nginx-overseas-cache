@@ -55,46 +55,101 @@ func ManagementEnv(choice string) (string, error) {
 		adminHost, adminNetworks, c.Subnet, adminHTTP, adminInterface, c.Interface, adminSubnet, c.Subnet), nil
 }
 
-func listenerOwnedBy(out, endpoint string, pid int) bool {
+type managementSockets struct {
+	lan      netip.Addr
+	loopback bool
+	ready    bool
+	known    bool
+}
+
+func ownedManagementSockets(out string, pid int) managementSockets {
+	result := managementSockets{known: true}
 	needle := ",pid=" + strconv.Itoa(pid) + ","
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) >= 6 && fields[3] == endpoint && strings.Contains(line, needle) {
-			return true
+		if len(fields) < 6 || !strings.Contains(line, needle) {
+			continue
+		}
+		addr, err := netip.ParseAddrPort(fields[3])
+		if fields[3] == "*:23000" {
+			result.ready = true
+		}
+		if err != nil || addr.Port() != 23000 {
+			continue
+		}
+		result.ready = true
+		if addr.Addr() == netip.MustParseAddr("127.0.0.1") {
+			result.loopback = true
+		} else if addr.Addr().Is4() && addr.Addr().IsPrivate() {
+			if result.lan.IsValid() && result.lan != addr.Addr() {
+				return managementSockets{}
+			}
+			result.lan = addr.Addr()
 		}
 	}
-	return false
+	return result
 }
 
-func adminLANListener(ctx context.Context, addr netip.Addr) (active, known bool) {
+func adminSockets(ctx context.Context) managementSockets {
 	if os.Geteuid() != 0 {
-		return false, false
+		return managementSockets{}
 	}
 	pidText, err := run(ctx, "systemctl", "show", "--value", "-p", "MainPID", "overseas-cache-admin.service")
 	if err != nil {
-		return false, false
+		return managementSockets{}
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(pidText))
 	if err != nil {
-		return false, false
+		return managementSockets{}
 	}
 	if pid == 0 {
-		return false, true
+		return managementSockets{known: true}
 	}
-	out, err := run(ctx, "ss", "-H", "-4", "-ltnp", "sport = :23000")
+	out, err := run(ctx, "ss", "-H", "-ltnp", "sport = :23000")
 	if err != nil {
-		return false, false
+		return managementSockets{}
 	}
-	return listenerOwnedBy(out, net.JoinHostPort(addr.String(), "23000"), pid), true
+	return ownedManagementSockets(out, pid)
+}
+
+func readManagementPolicy() (management.Policy, error) {
+	data, _, err := readRegular(adminEnv, 64<<10, true)
+	if err != nil {
+		return management.Policy{}, err
+	}
+	p := managementPolicy(string(data))
+	return p, p.Validate()
+}
+
+func waitAdminSockets(preferLAN bool) managementSockets {
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	var last managementSockets
+	for range 5 {
+		if observed := adminSockets(ctx); observed.known {
+			last = observed
+			if observed.lan.IsValid() || (!preferLAN && observed.ready) {
+				break
+			}
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return last
+}
+
+func ManagementHealth() error {
+	if !waitAdminSockets(false).ready {
+		return errors.New("Admin does not own a ready management socket on port 23000")
+	}
+	return nil
 }
 
 func ManagementSummary() (string, error) {
-	data, _, err := readRegular(adminEnv, 64<<10, true)
+	p, err := readManagementPolicy()
 	if err != nil {
-		return "", err
-	}
-	p := managementPolicy(string(data))
-	if err := p.Validate(); err != nil {
 		return "", err
 	}
 	renderer := management.Discover("auto").Address
@@ -103,20 +158,14 @@ func ManagementSummary() (string, error) {
 	if p.ManagedLAN() {
 		managementHost = "127.0.0.1"
 		warning = "Management LAN: unavailable; use loopback or inspect the Admin unit and its port and interface.\n"
-		if addr := p.CurrentLAN(); addr.IsValid() {
-			renderer = addr
-			ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
-			defer cancel()
-			for range 4 {
-				if active, _ := adminLANListener(ctx, addr); active {
-					managementHost, warning = addr.String(), ""
-					break
-				}
-				if ctx.Err() != nil {
-					break
-				}
-				time.Sleep(250 * time.Millisecond)
+		sockets := waitAdminSockets(true)
+		if sockets.lan.IsValid() {
+			renderer, managementHost, warning = sockets.lan, sockets.lan.String(), ""
+			if !sockets.loopback {
+				warning = "Management loopback: unavailable; check Admin and local port ownership.\n"
 			}
+		} else if !sockets.loopback {
+			return "", errors.New("could not confirm an Admin-owned LAN or loopback endpoint")
 		}
 	}
 	if !renderer.IsValid() {

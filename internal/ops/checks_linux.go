@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -126,31 +125,28 @@ func (r *Report) management(ctx context.Context) {
 	policy := managementPolicy(string(data))
 	if err := policy.Validate(); err != nil {
 		r.add("management", Fail, err.Error(), "Review the explicit management bind, subnet ACL and HTTP or TLS settings")
-	} else if policy.ManagedLAN() && !policy.CurrentLAN().IsValid() {
+	} else if r.Mode != "doctor" && policy.ManagedLAN() && !policy.CurrentLAN().IsValid() {
 		r.add("management", Warn, "The configured management address or approved subnet is unavailable", "Confirm the lease and interface; check the owned loopback listener or the Admin unit journal")
 	} else {
 		r.add("management", Pass, "Configured management listener and ACL policy are valid", "Verify actual reachability on the approved management network")
-		if address := policy.CurrentLAN(); r.Mode == "doctor" && address.IsValid() {
-			active, known := adminLANListener(ctx, address)
-			switch {
-			case !known:
-				r.add("management-listener", Unknown, "Management LAN listener ownership could not be inspected", "Run Doctor as root with iproute2 installed")
-			case !active:
-				r.add("management-listener", Warn, "Management LAN address has no socket owned by Admin", "Use loopback and check port ownership and the Admin unit journal")
-			default:
-				r.add("management-listener", Pass, "Admin owns the listener on the current approved LAN address", "")
-			}
-		}
 	}
 	if r.Mode == "doctor" && policy.ManagedLAN() {
-		active, known := adminLANListener(ctx, netip.MustParseAddr("127.0.0.1"))
+		sockets := adminSockets(ctx)
 		switch {
-		case !known:
+		case !sockets.known:
+			r.add("management-listener", Unknown, "Management LAN listener ownership could not be inspected", "Run Doctor as root with iproute2 installed")
 			r.add("management-loopback", Unknown, "The loopback listener could not be inspected", "Run Doctor as root with iproute2 installed")
-		case !active:
-			r.add("management-loopback", Warn, "Admin does not own the loopback socket", "Inspect the Admin unit and port ownership")
 		default:
-			r.add("management-loopback", Pass, "Admin owns the loopback socket", "")
+			if sockets.lan.IsValid() {
+				r.add("management-listener", Pass, "Admin owns the effective LAN listener", "")
+			} else {
+				r.add("management-listener", Warn, "Admin does not own a LAN listener", "Check the approved subnet, port ownership and the Admin unit journal")
+			}
+			if sockets.loopback {
+				r.add("management-loopback", Pass, "Admin owns the loopback socket", "")
+			} else {
+				r.add("management-loopback", Warn, "Admin does not own the loopback socket", "Inspect the Admin unit and port ownership")
+			}
 		}
 	}
 	cert, key := policy.Certificate, policy.Key

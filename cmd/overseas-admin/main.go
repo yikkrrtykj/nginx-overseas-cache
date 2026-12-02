@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -118,20 +119,31 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 82 * time.Second, IdleTimeout: 30 * time.Second,
 		MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
+	if *cert != "" {
+		pair, err := tls.LoadX509KeyPair(*cert, *key)
+		if err != nil {
+			log.Fatal("Admin TLS certificate and key could not be loaded")
+		}
+		server.TLSConfig.Certificates = []tls.Certificate{pair}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	exited := make(chan error, 1)
 	if policy.ManagedLAN() {
 		go watchLAN(ctx, server, policy, *port)
+		go watchBinding(ctx, server, "loopback", policy.Host, *port, func() (netip.Addr, string) {
+			return netip.MustParseAddr("127.0.0.1"), "loopback-ready"
+		})
+	} else {
+		go func() {
+			if *cert != "" {
+				exited <- server.ListenAndServeTLS("", "")
+			} else {
+				exited <- server.ListenAndServe()
+			}
+		}()
+		log.Printf("overseas-admin %s listening on %s", version, server.Addr)
 	}
-	go func() {
-		if *cert != "" {
-			exited <- server.ListenAndServeTLS(*cert, *key)
-		} else {
-			exited <- server.ListenAndServe()
-		}
-	}()
-	log.Printf("overseas-admin %s listening on %s", version, server.Addr)
 	select {
 	case err := <-exited:
 		if !errors.Is(err, http.ErrServerClosed) {

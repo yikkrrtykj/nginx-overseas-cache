@@ -169,7 +169,7 @@ func (r *Report) platform(ctx context.Context) {
 	} else {
 		r.add("architecture", Pass, "Architecture has a Linux release", "")
 	}
-	for _, name := range []string{"nginx", "systemctl", "systemd-analyze", "flock", "install", "runuser", "awk", "dpkg", "tar", "sha256sum", "sync", "find", "sort"} {
+	for _, name := range []string{"nginx", "systemctl", "systemd-analyze", "flock", "install", "runuser", "awk", "dpkg", "tar", "sha256sum", "sync", "find", "sort", "ss"} {
 		if tool(name) == "" {
 			r.add("dependency."+name, Fail, "Required system command is unavailable", "Install the distribution package before deployment")
 		}
