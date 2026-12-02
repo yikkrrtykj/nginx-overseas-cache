@@ -211,6 +211,7 @@ rc4-verify-cold-start)
     dns_hosts both
     wait_until 32 health
     printf 'elapsed_recovery_seconds=%s\n' "$((SECONDS-start))"
+    curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:23333/render | grep -E '^fixture-response-' >/dev/null
     measure rc4-dns-recovered
     systemctl disable --now qual-rc4-offline.service
     systemctl stop nginx

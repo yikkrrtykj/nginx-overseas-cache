@@ -37,6 +37,16 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=webcoder.atum.live \
     -keyout "$tmp/key.pem" -out "$tmp/cert.pem" >/dev/null 2>&1
 sudo systemd-run --unit v2-fixture-origin /usr/bin/python3 "$root/tests/origin_fixture.py" "$tmp/cert.pem" "$tmp/key.pem"
 sudo systemctl enable --now nginx
+# Reproduce a failed unit with a valid committed configuration. Remove the
+# temporary fault before installation so a successful start is possible.
+sudo systemctl stop nginx
+sudo install -d /run/systemd/system/nginx.service.d
+printf '[Service]\nExecStartPre=/bin/false\n' | sudo tee /run/systemd/system/nginx.service.d/qualification-failure.conf >/dev/null
+sudo systemctl daemon-reload
+if sudo systemctl start nginx; then echo 'The failed-service fixture unexpectedly started Nginx' >&2; exit 1; fi
+sudo rm /run/systemd/system/nginx.service.d/qualification-failure.conf
+sudo systemctl daemon-reload
+[[ $(systemctl show -p ActiveState --value nginx.service) == failed ]]
 
 install() { sudo bash "$package/scripts/install-admin.sh" "$@"; }
 admin=127.0.0.1:23000
@@ -70,6 +80,7 @@ initialize "$password"
 install
 check_services
 login "$password"
+echo 'PASS fresh install starts previously failed Nginx'
 
 # The extra links represent a management NIC and an untrusted routed source.
 # The hosted runner's own address, default route and SSH connectivity stay intact.
@@ -273,6 +284,8 @@ check_services
 login "$password"
 install uninstall
 [[ $(systemctl is-active overseas-cache-admin.service || true) != active ]]
+[[ $(systemctl show -p ActiveState --value nginx.service) == inactive ]]
+sudo systemctl start nginx
 if sudo journalctl -u overseas-cache-config.service --no-pager --grep 'stop-sigterm.*timed out' -q; then
     echo 'The configuration helper did not shut down gracefully' >&2
     exit 1
