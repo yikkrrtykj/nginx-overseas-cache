@@ -24,7 +24,7 @@ export interface Diagnostics {
   recovery?: { phase: string; current: boolean; observedAt: string };
   management?: {
     policy: string;
-    listeners: { scope: string; state: string; reason: string; observedAt: string }[];
+    listeners: { scope: string; state: string; reason: string; observedAt: string; currentBoot?: boolean }[];
     requiresAuthorization: boolean;
     policyPreserved: boolean;
   };

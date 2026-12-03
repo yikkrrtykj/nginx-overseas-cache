@@ -87,3 +87,11 @@ Sampler health is available with `systemctl status overseas-cache-diagnostics` a
 4. A version mismatch, invalid seal or repeated recovery failure needs the site
    rollback decision. Record status and the protected snapshot location locally.
    Follow the [deployment recovery lifecycle](DEPLOYMENT.md).
+
+## Console health
+
+The overview shows Nginx, Fanout and Admin alongside current alerts. Use
+“展开排查” to open the relevant advanced diagnostic. A standby Config Helper
+or Recovery Service can be normal. A running version marked unverified
+can be checked with `sudo overseas-ops doctor --deep`. The Doctor and local
+journal remain the detailed sources for transaction and recovery procedures.

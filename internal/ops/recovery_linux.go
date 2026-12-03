@@ -12,8 +12,8 @@ const recoveryObservationPath = "/run/overseas-cache-recovery.status"
 // usable in its boot, while the same protected pending transaction still
 // exists. No record contents are executed or joined into a command.
 func readRecoveryObservation(now time.Time, checks []Check) *RecoveryObservation {
-	record, _, err := readRegular(recoveryObservationPath, 256, true)
-	if err != nil {
+	record, info, err := readRegular(recoveryObservationPath, 256, true)
+	if err != nil || info.Mode().Perm() != 0600 {
 		return nil
 	}
 	boot, _, err := readRegular("/proc/sys/kernel/random/boot_id", 64, false)

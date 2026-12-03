@@ -35,7 +35,7 @@ func (v *bindingView) observe(scope, reason string, available bool) {
 	if scope == "lan" {
 		slot = &v.lan
 	}
-	*slot = ops.ManagementListener{Scope: scope, State: state, Reason: reason, ObservedAt: time.Now().UTC()}
+	*slot = ops.ManagementListener{Scope: scope, State: state, Reason: reason, ObservedAt: time.Now().UTC(), CurrentBoot: true}
 }
 
 func (v *bindingView) report() ops.ManagementHealthState {

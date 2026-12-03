@@ -29,3 +29,11 @@ The Linux `overseas-ops` CLI inspects fixed host state and projects bounded
 local data into versioned reports. For the authenticated console, `overseas-cache-diagnostics.service` writes the fixed snapshot at `/run/overseas-cache-diagnostics/status.json`. The group-readable root-owned file is replaced atomically. Independent fast (5-second) and slower (60-second) checks retain the last verified observation on transient errors. Admin adds server time, freshness and the independently read build identity. The status route does not call the Config Helper, open arbitrary paths, run a command or acquire mutation locks. Migration and recovery locks retain their existing ownership. The installed application directory carries
 `build.json` along with the binaries so application rollback snapshots also
 restore the reported version.
+
+## RC4-B health read path
+
+The read-only sampler supplies individual systemd, disk, transaction and
+recovery observations. Admin adds live listener state and evaluates health on
+the server clock. The browser renders those verdicts and adds only locally
+observed API transport failure. Fanout counters and Nginx log samples keep
+their independent reporting windows. See [RC4-B qualification](RC4-B-QUALIFICATION.md).

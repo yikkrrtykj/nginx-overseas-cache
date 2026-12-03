@@ -20,10 +20,16 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    outputs:
+      candidate-version: ${{ steps.source.outputs.version }}
+      candidate-tree: ${{ steps.source.outputs.tree }}
+      candidate-artifact: ${{ steps.packages.outputs.artifact-id }}
+      candidate-digest: ${{ steps.packages.outputs.artifact-digest }}
     env:
       EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
       EXPECTED_TREE: ${{ inputs.tree }}
-      VERSION: ${{ inputs.version || github.event.pull_request.head.sha }}
+      RC4_B: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console' }}
+      VERSION: ${{ inputs.version || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console' && 'v2.0.0-rc.4') || github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -37,6 +43,7 @@ jobs:
         with:
           node-version: '24'
       - name: Verify exact source, package checksums and reproducibility
+        id: source
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           tree=$(git rev-parse 'HEAD^{tree}')
@@ -44,9 +51,12 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             [[ $EXPECTED_TREE =~ ^[0-9a-f]{40}$ && $EXPECTED_TREE == "$tree" ]]
             [[ $VERSION =~ ^v2[.]0[.]0(-rc[.][1-9][0-9]*)?$ ]]
+          elif [[ $RC4_B == true ]]; then
+            [[ $VERSION == v2.0.0-rc.4 ]]
           else
             [[ $VERSION == "$EXPECTED" ]]
           fi
+          printf 'tree=%s\nversion=%s\n' "$tree" "$VERSION" >> "$GITHUB_OUTPUT"
           go mod verify
           fixture=systemd/untracked-package-negative-fixture.txt
           printf '%s\n' 'untracked file must stay outside the release' > "$fixture"
@@ -83,6 +93,15 @@ jobs:
           path: rc1-dist/
           if-no-files-found: error
           retention-days: 90
+      - name: Build pinned rc.3 upgrade fixture for the independent startup matrix
+        if: env.RC4_B == 'true'
+        run: bash tests/qualification/build-baselines.sh rc3
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: env.RC4_B == 'true'
+        with:
+          name: rc4-b-startup-rc3-baseline
+          path: rc3-dist/
+          if-no-files-found: error
       - name: Record the asset source
         env:
           ARTIFACT_ID: ${{ steps.packages.outputs.artifact-id }}
@@ -97,6 +116,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
   verify-native:
     needs: package
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +127,8 @@ jobs:
     timeout-minutes: 36
     env:
       EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
-      QUAL_VERSION: ${{ inputs.version || github.event.pull_request.head.sha }}
+      QUAL_VERSION: ${{ needs.package.outputs.candidate-version }}
+      QUAL_RC4_B_PERF: ${{ matrix.os == 'ubuntu-24.04' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -127,6 +150,13 @@ jobs:
         with:
           name: merged-main-rc1-archive
           path: rc1-dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: env.QUAL_RC4_B_PERF == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47059622330'
+          artifact-ids: '15696541748'
+          path: rc4a-dist
       - name: Validate release contents and install isolated fixtures
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED"
@@ -143,7 +173,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/qualification-chromium
       - name: Qualify native package, site ACL, rollback and simulated Renderer
-        run: sudo --preserve-env=RUNNER_ENVIRONMENT,GITHUB_ACTIONS,QUAL_VERSION,PLAYWRIGHT_BROWSERS_PATH bash tests/qualification/lab.sh
+        run: sudo --preserve-env=RUNNER_ENVIRONMENT,GITHUB_ACTIONS,QUAL_VERSION,QUAL_RC4_B_PERF,PLAYWRIGHT_BROWSERS_PATH bash tests/qualification/lab.sh
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/qualification-chromium
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -151,4 +181,62 @@ jobs:
         with:
           name: release-native-${{ matrix.os }}
           path: artifacts/qualification/
+          if-no-files-found: error
+
+  startup-a05:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '24.04', '26.04']
+        scenario: [fresh, upgrade]
+        state: [inactive, failed]
+    env:
+      PRODUCT: ${{ github.event.pull_request.head.sha }}
+      PRODUCT_TREE: ${{ needs.package.outputs.candidate-tree }}
+      CANDIDATE_ID: ${{ needs.package.outputs.candidate-artifact }}
+      CANDIDATE_DIGEST: ${{ needs.package.outputs.candidate-digest }}
+      HARNESS: 8bf64963940f3a1fd620a329de005226edd844a2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.HARNESS }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ env.CANDIDATE_ID }}
+          path: dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: matrix.scenario == 'upgrade'
+        with:
+          name: rc4-b-startup-rc3-baseline
+          path: rc3-dist
+      - name: Record independent harness and verify exact product artifact
+        run: |
+          test "$(git rev-parse HEAD)" = "$HARNESS"
+          mkdir -p artifacts/boot
+          {
+            printf 'harness=%s\nharness_tree=%s\nproduct=%s\nproduct_tree=%s\nartifact=%s\nartifact_sha256=%s\n' \
+              "$HARNESS" "$(git rev-parse 'HEAD^{tree}')" "$PRODUCT" "$PRODUCT_TREE" "$CANDIDATE_ID" "$CANDIDATE_DIGEST"
+            (cd dist; sha256sum --check --strict SHA256SUMS; cat SHA256SUMS)
+          } | tee artifacts/boot/provenance.txt
+          name=nginx-overseas-cache-v2.0.0-rc.4-linux-amd64
+          tar -xOzf "dist/$name.tar.gz" "$name/build.json" | tee artifacts/boot/candidate.json
+          jq -e --arg sha "$PRODUCT" --arg tree "$PRODUCT_TREE" \
+            '.version == "v2.0.0-rc.4" and .commit == $sha and .tree == $tree and .architecture == "amd64"' artifacts/boot/candidate.json
+      - name: Prepare hosted QEMU runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring
+      - name: Verify startup on a disposable guest
+        run: bash tests/qualification/boot.sh '${{ matrix.release }}' '${{ matrix.scenario }}' '${{ matrix.state }}'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: rc4-b-a05-${{ matrix.release }}-${{ matrix.scenario }}-${{ matrix.state }}
+          path: artifacts/boot/
           if-no-files-found: error

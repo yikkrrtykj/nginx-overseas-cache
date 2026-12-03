@@ -102,9 +102,10 @@ function renderTraffic(data: Traffic | undefined, reason = '', configured?: bool
   const counts = data?.counts ?? {};
   const from = data?.windowFrom;
   const through = data?.windowThrough;
-  write('traffic-window', from && through
+  const windowLabel = from && through
     ? 'Nginx 访问日志 · ' + timeLabel(from) + ' – ' + timeLabel(through) + (data?.sampleBounded ? ' · 有限样本' : '')
-    : 'Nginx 访问日志 · 采样区间未知');
+    : 'Nginx 访问日志 · 采样区间未知';
+  write('traffic-window', combine(windowLabel, configured === false ? 'Renderer 未配置' : undefined));
   write('traffic-requests', current ? data?.entries : undefined);
   const denominator = cacheKeys.filter(key => key !== 'BYPASS').reduce((n, key) => n + (counts[key] ?? 0), 0);
   write('hit-rate', current && denominator ? (((counts.HIT ?? 0) / denominator) * 100).toFixed(1) + '%' : undefined);
@@ -113,7 +114,10 @@ function renderTraffic(data: Traffic | undefined, reason = '', configured?: bool
   renderTrend(current ? data?.points : undefined);
   const list = element('cache-counts', HTMLElement);
   if (!current || !data) {
-    list.replaceChildren(node('p', reason || (tone === 'stale' ? '日志样本已超过 60 秒。' : data?.nginxState === 'unavailable' ? 'Nginx 不可用' : configured === false || tone === 'empty' || tone === 'unconfigured' ? '等待业务接入 · 有请求后自动刷新' : '等待可读的 Nginx 访问日志。'), 'empty'));
+    const empty = tone === 'empty' || tone === 'unconfigured';
+    const label = data?.nginxState === 'unavailable' ? 'Nginx 不可用' : tone === 'stale' ? '日志样本已超过 60 秒。' :
+      empty ? '等待业务接入 · 有请求后自动刷新' : '无法读取 Nginx 访问日志';
+    list.replaceChildren(node('p', reason || label, 'empty'));
     return;
   }
   const rows = cacheKeys.filter(key => counts[key] !== undefined).map(key => description(key, counts[key] ?? 0));
@@ -165,7 +169,14 @@ function renderDiagnostics(data?: Diagnostics): void {
     data?.schemaVersion === 2 ? data.freshness : 'UNAVAILABLE';
   const tone: State = verdict === 'FRESH' ? 'healthy' : verdict === 'FAIL' ? 'error' :
     verdict === 'COLLECTING' ? 'loading' : verdict === 'STALE' ? 'stale' : 'unknown';
-  state(element('diag-freshness', HTMLElement), tone, diagnosticLabel(verdict));
+  const evidence = current?.health?.sample;
+  const freshness = element('diag-freshness', HTMLElement);
+  if (evidence && !unavailable) {
+    delete freshness.dataset.tone;
+    write('diag-freshness', combine(evidenceLabels[evidence.state] ?? '采样正常', timeLabel(evidence.observedAt)));
+  } else {
+    state(freshness, tone, diagnosticLabel(verdict));
+  }
   const labelPoint = (item: DiagnosticPoint | undefined, limit: number, detail?: string): string => {
     if (!item) return diagnosticLabel(pending);
     const label = detail ?? diagnosticLabel(item.state);
@@ -184,7 +195,7 @@ function renderDiagnostics(data?: Diagnostics): void {
   };
   const build = data?.installedVersion ?? current?.installedVersion;
   const commit = (data?.installedCommit ?? current?.installedCommit)?.slice(0, 12);
-  write('diag-build', combine(build ?? '版本未知', commit, data?.architecture ?? current?.architecture));
+  write('diag-build', combine(build ?? '版本未知', commit));
   write('diag-gate', check('recovery-gate', 125000));
   write('diag-install', check('pending-install'));
   write('diag-config', check('pending-config'));
@@ -231,6 +242,7 @@ const reasonLabels: Record<string, string> = {
   'version-mismatch': '运行版本不一致', 'service-unavailable': '服务不可用', 'service-transition': '状态切换中',
   'check-failed': '检查异常', 'recovery-blocked': 'Nginx 恢复受阻',
   'disk-critical': '空间不足', 'disk-pressure': '空间压力偏高', 'management-partial': '部分入口不可用',
+  'management-unavailable': '入口不可用',
   'upstream-degraded': '业务链路异常', 'connections-growing': '连接异常计数近期增长',
   'api-unavailable': '管理 API 不可用', 'diagnostics-unavailable': '诊断 API 不可用',
 };
@@ -250,8 +262,10 @@ const recoveryLabels: Record<string, string> = {
   recovered: '恢复成功', 'configuration-invalid': '配置无效', 'snapshot-invalid': '快照无效', blocked: '恢复受阻',
 };
 const bindingReasons: Record<string, string> = {
-  'configured-address': '配置地址', 'same-subnet-migration': '同网段迁移', 'authorization-required': '需授权',
-  'no-eligible-address': '无符合策略的地址', 'bind-failed': '监听失败', fallback: '安全回退',
+  'configured-address': '配置地址', 'fixed-lan': '固定地址', 'pinned-lan': '固定接口与子网',
+  'fixed-address-migrated': '同网段迁移', 'approved-subnet-unavailable': '核准子网不可用',
+  'fixed-address-subnet-unverified': '子网未经授权', 'management-interface-ambiguous': '接口存在歧义',
+  'bind-failed': '监听失败', 'port-in-use': '端口被占用', 'listener-stopped': '监听停止',
 };
 const diagnosis = element('advanced-diagnostics', HTMLDetailsElement);
 function diagnose(target: string): void {
@@ -300,7 +314,9 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
   const h = current?.health;
   const unavailable = !data || data.schemaVersion !== 2 || timeLabel(data.generatedAt) === dashes;
   const age = data?.health?.sample.ageMs ?? data?.ageMs;
-  write('sample-age', !data ? '无法读取采样' : age === undefined ? '正在采集' : '采样 ' + Math.floor(age / 1000) + ' 秒前');
+  write('sample-age', !data ? '无法读取采样' : age === undefined ?
+    data.health?.phase === 'collecting' || data.freshness === 'COLLECTING' ? '正在采集' : '采样时间未知' :
+    Math.max(0, Math.floor(age / 1000)) + ' 秒前更新');
   write('header-build', current?.installedVersion ?? '版本未知');
   write('system-uptime', unavailable ? undefined : durationLabel(current?.uptimeSeconds));
   for (const id of ['nginx', 'fanout', 'admin']) {
@@ -319,7 +335,7 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
   else meter.removeAttribute('value');
   write('volume-percent', percentage);
   write('volume-size', volume ? combine(unavailable ? '数据过期' : evidenceLabels[volume.evidence.state],
-    '可用 ' + byteLabel(volume.availableBytes) + ' / ' + byteLabel(volume.totalBytes)) : '等待容量样本');
+    byteLabel(volume.pressureBytes) + ' / ' + byteLabel(volume.totalBytes), '可用 ' + byteLabel(volume.availableBytes)) : '等待容量样本');
   if (volume) write('diag-volume', combine(
     '空间压力 ' + percentage,
     volume.usedBytes === undefined ? undefined : '实际已用 ' + byteLabel(volume.usedBytes),
@@ -328,7 +344,7 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
   const management = current?.management;
   write('management-state', management ? combine(
     unavailable ? '数据过期' : undefined, management.policy,
-    ...management.listeners.map(listener => combine(listener.scope === 'loopback' ? '回环' : 'LAN',
+    ...management.listeners.map(listener => combine(listener.scope === 'loopback' ? '回环' : listener.scope === 'lan' ? 'LAN' : '显式入口',
       listener.state === 'available' ? '可用' : '不可用', bindingReasons[listener.reason], timeLabel(listener.observedAt))),
     management.requiresAuthorization ? '需要授权' : undefined,
     management.policyPreserved ? '原访问策略保留' : undefined,
@@ -339,8 +355,14 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
     recoveryLabels[recovery.phase] ?? '状态未知', timeLabel(recovery.observedAt)) :
     nginx?.evidence.state === 'current' && !unavailable ? lifecycleLabels[nginx.lifecycle] : '状态未知');
 
-  const alerts = [...(h?.alerts ?? [])];
-  if (connection?.quality?.alertCode) {
+  const currentHealth = data?.health;
+  const alerts = [...(currentHealth?.alerts ?? h?.alerts ?? [])];
+  if (unavailable && currentHealth && h !== currentHealth) {
+    for (const old of h?.alerts ?? []) {
+      if (old.severity === 'error' && !alerts.some(alert => alert.id === old.id)) alerts.push(old);
+    }
+  }
+  if (connection?.quality?.alertCode && data?.rendererConfigured !== false) {
     alerts.push({id: 'business.' + connection.quality.alertCode, severity: 'warning', component: 'business',
       reasonCode: connection.quality.alertCode, targetId: 'diag-quality'});
   }
@@ -348,8 +370,8 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
     reasonCode: transportFailed ? 'api-unavailable' : 'diagnostics-unavailable', targetId: 'diag-freshness'});
   alerts.sort((a, b) => a.severity === b.severity ? a.id.localeCompare(b.id) : a.severity === 'error' ? -1 : 1);
   const tone: State = alerts.some(item => item.severity === 'error') ? 'error' : alerts.length ? 'degraded' :
-    h?.phase === 'collecting' || data?.freshness === 'COLLECTING' ? 'loading' :
-    h?.state === 'healthy' || (!h && data?.freshness === 'FRESH') ? 'healthy' : 'unknown';
+    currentHealth?.phase === 'collecting' || data?.freshness === 'COLLECTING' ? 'loading' :
+    !unavailable && (currentHealth?.state === 'healthy' || (!h && data?.freshness === 'FRESH')) ? 'healthy' : 'unknown';
   const heading: Record<string, string> = {error: '系统异常', degraded: '注意', healthy: '系统正常',
     loading: '正在采集', unknown: '状态未知'};
   state(element('system-badge', HTMLElement), tone, heading[tone]);

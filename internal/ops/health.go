@@ -62,10 +62,11 @@ type RecoveryObservation struct {
 }
 
 type ManagementListener struct {
-	Scope      string    `json:"scope"`
-	State      string    `json:"state"`
-	Reason     string    `json:"reason"`
-	ObservedAt time.Time `json:"observedAt"`
+	Scope       string    `json:"scope"`
+	State       string    `json:"state"`
+	Reason      string    `json:"reason"`
+	ObservedAt  time.Time `json:"observedAt"`
+	CurrentBoot bool      `json:"currentBoot"`
 }
 
 type ManagementHealthState struct {
@@ -114,7 +115,7 @@ func healthEvidence(now time.Time, at *time.Time, failed bool, warnAfter, errorA
 
 func lifecycle(s Service) string {
 	switch {
-	case s.Load == "not-found" || s.Load == "masked":
+	case s.Load == "not-found" || s.Load == "masked" || s.Load == "error":
 		return "unavailable"
 	case s.Active == "failed" || (s.Result != "" && s.Result != "unknown" && s.Result != "success" && s.Active == "inactive"):
 		return "failed"
@@ -203,7 +204,7 @@ func AssessHealth(r ConsoleReport, started time.Time, management *ManagementHeal
 		if s.ID == "nginx" && s.Sub == "auto-restart" {
 			life, h.Phase = "recovering", "recovering"
 		}
-		if s.ID == "nginx" && r.Recovery != nil && r.Recovery.Current && life != "running" && life != "stopped" {
+		if s.ID == "nginx" && r.Recovery != nil && r.Recovery.Current && life != "running" {
 			switch r.Recovery.Phase {
 			case "waiting-dns", "validating", "starting", "restoring":
 				life, h.Phase = "recovering", "recovering"
@@ -311,10 +312,14 @@ func AssessHealth(r ConsoleReport, started time.Time, management *ManagementHeal
 				when = listener.ObservedAt
 			}
 		}
-		if available > 0 && failed > 0 {
+		if failed > 0 {
 			// Listener reports are live process state; the instant is a transition time.
 			e := Evidence{State: "current", ObservedAt: &when}
-			h.add("management-partial", "management", "diag-management", Warning, e)
+			if available > 0 {
+				h.add("management-partial", "management", "diag-management", Warning, e)
+			} else {
+				h.add("management-unavailable", "management", "diag-management", Error, e)
+			}
 		}
 	}
 	for _, a := range h.Alerts {

@@ -30,6 +30,13 @@ An authenticated local Admin read. The reply contains `diagnostics.schemaVersion
 
 An active managed process includes an `executableIdentity` verdict. `UNKNOWN` means the restricted sampler could not compare the live executable with the installed file. The service row still shows whether systemd reports it running. A privileged Doctor check can verify the comparison locally.
 
+RC4-B adds `health` to the authenticated reply. The existing schema v2
+fields, including the legacy 20-second `freshness` verdict, retain their
+meaning. Consumers can display `health.sample` for freshness and
+`health.state` for system health. `health.phase` describes collection or
+recovery independently. See [RC4-B qualification](RC4-B-QUALIFICATION.md)
+for the fields, evidence boundaries and alert ordering.
+
 Traffic sample totals (requests, response bytes and cache statuses) cover
 `windowFrom` to `windowThrough`. `sampleBounded` flags log tail truncation.
 The request trend uses six five-minute buckets over the same window.

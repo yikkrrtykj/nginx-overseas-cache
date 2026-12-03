@@ -56,3 +56,11 @@ Match the installed source ID and running binary identity with the package
 before changing upstream settings. The installed command supports `--version`.
 Use the [operations runbook](OPERATIONS.md) and the
 [version-bound site checklist](PREPRODUCTION-SITE-CHECKLIST.md).
+
+## RC4-B candidate qualification
+
+Use the exact product commit, Tree and artifact when evaluating RC4-B. The
+startup matrix installs that same candidate using the independent #18
+harness. The Jammy rejected-upgrade test checks both the restored files and
+the authenticated Admin endpoint after rollback. Owner VMware, on-site
+Renderer and OBS/CEF qualification remain in issue #13.

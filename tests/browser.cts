@@ -1,6 +1,6 @@
 import type { SpawnOptions } from 'node:child_process';
 import type { Browser, Page } from '../web/node_modules/playwright-core';
-import type { Diagnostics } from '../web/src/api.js';
+import type { Diagnostics, Evidence, Health, HealthAlert } from '../web/src/api.js';
 
 const assert: typeof import('node:assert/strict') = require('node:assert/strict');
 const { spawn } = require('node:child_process') as typeof import('node:child_process');
@@ -44,6 +44,130 @@ async function login(page: Page, url: string, password: string) {
   await page.locator('#password').fill(password);
   await page.locator('#password').press('Enter');
   await page.waitForURL(url + '/');
+}
+
+async function verifyHealthConsole(page: Page, url: string) {
+  const observedAt = new Date().toISOString();
+  const sample: Evidence = {state: 'current', ageMs: 5000, observedAt};
+  const services = [
+    ['nginx', 'running', 'not-applicable'], ['fanout', 'running', 'verified'], ['admin', 'running', 'unverified'],
+    ['diagnostics', 'running', 'verified'], ['config-socket', 'listening', 'not-applicable'],
+    ['config-helper', 'standby', 'not-applicable'], ['recovery', 'standby', 'not-applicable'],
+  ] as const;
+  const base: Health = {
+    state: 'healthy', phase: 'steady', sample, alerts: [],
+    services: services.map(([id, lifecycle, version]) => ({id, lifecycle, version, evidence: sample})),
+    checks: ['recovery-gate', 'original-snapshot', 'pending-install', 'pending-config']
+      .map(id => ({id, result: 'PASS', evidence: sample})),
+    disk: {totalBytes: 2 ** 30, availableBytes: 2 ** 29, pressureBytes: 2 ** 29, pressurePercent: 50, evidence: sample},
+  };
+  const makeAlert = (component: string, reasonCode: string, targetId: string, severity: HealthAlert['severity'] = 'error'): HealthAlert =>
+    ({id: component + '.' + reasonCode, component, reasonCode, targetId, severity, evidence: sample});
+  const stopped = makeAlert('nginx', 'service-unavailable', 'service-nginx');
+  const mismatch = makeAlert('fanout', 'version-mismatch', 'service-fanout');
+  const scenarios: { name: string; patch: Partial<Health>; detail?: Partial<Diagnostics>; business?: boolean; open?: boolean }[] = [
+    {name: 'normal-idle', patch: {}},
+    {name: 'normal-traffic', patch: {}, business: true},
+    {name: 'normal-advanced', patch: {}, open: true},
+    {name: 'nginx-unavailable', patch: {state: 'error', alerts: [stopped],
+      services: base.services.map(item => item.id === 'nginx' ? {...item, lifecycle: 'stopped'} : item)}},
+    {name: 'multiple-alerts', patch: {state: 'error', alerts: [stopped, mismatch]}, open: true},
+    {name: 'expired-sample', patch: {state: 'error', sample: {...sample, ageMs: 62000, state: 'expired'},
+      alerts: [makeAlert('diagnostics', 'sample-expired', 'diag-freshness')]}},
+    {name: 'version-mismatch', patch: {state: 'error', alerts: [mismatch],
+      services: base.services.map(item => item.id === 'fanout' ? {...item, version: 'mismatch'} : item)}, open: true},
+    ...([75, 90] as const).map(pressurePercent => ({
+      name: 'disk-' + pressurePercent,
+      patch: {state: pressurePercent === 90 ? 'error' as const : 'warning' as const, alerts: [makeAlert(
+        'cache', pressurePercent === 90 ? 'disk-critical' : 'disk-pressure', 'diag-cache', pressurePercent === 90 ? 'error' : 'warning')],
+      disk: {totalBytes: 2 ** 30, pressureBytes: Math.round(2 ** 30 * pressurePercent / 100),
+        availableBytes: Math.round(2 ** 30 * (100 - pressurePercent) / 100), pressurePercent, evidence: sample}},
+    })),
+    {name: 'management-fallback', patch: {state: 'warning',
+      alerts: [makeAlert('management', 'management-partial', 'diag-management', 'warning')]}, open: true,
+      detail: {management: {policy: 'fixed-lan', policyPreserved: true, requiresAuthorization: true,
+        listeners: [
+          {scope: 'lan', state: 'unavailable', reason: 'fixed-address-subnet-unverified', observedAt},
+          {scope: 'loopback', state: 'available', reason: 'fallback', observedAt},
+        ]}}},
+    {name: 'nginx-dns-recovery', patch: {state: 'error', phase: 'recovering', alerts: [stopped],
+      services: base.services.map(item => item.id === 'nginx' ? {...item, lifecycle: 'recovering'} : item)},
+      detail: {recovery: {phase: 'waiting-dns', current: true, observedAt}}, open: true},
+  ];
+  let current = scenarios[0]!;
+  let offline = false;
+  const pattern = url + '/api/v2/{diagnostics,traffic,status}';
+  const handle: Parameters<Page['route']>[1] = route => {
+    const endpoint = new URL(route.request().url()).pathname;
+    if (offline) return route.fulfill({status: 503, json: {ok: false}});
+    if (endpoint.endsWith('/status')) {
+      if (current.business) return route.fallback();
+      return route.fulfill({json: {ok: true, status: {available: true, version: 2, state: 'healthy',
+        uptimeSeconds: 600, groups: [], localClients: 0, activeHubs: 0, upstreamConnections: 0,
+        acknowledgedClients: 0, savedUpstreamConnections: 0, reconnects: 0, slowDisconnects: 0, queueOverflows: 0}}});
+    }
+    if (endpoint.endsWith('/traffic')) return route.fulfill({json: {ok: true, traffic: current.business ? {
+      state: 'healthy', nginxState: 'healthy', entries: 24, responseBytes: 68000, upstreamRequests: 6, hitResponseBytes: 53000,
+      windowFrom: observedAt, windowThrough: observedAt, counts: {HIT: 18, MISS: 6},
+      points: [{time: observedAt, entries: 24, upstreamRequests: 6}],
+    } : {state: 'empty', nginxState: 'healthy', entries: 0}}});
+    const diagnostics: Diagnostics = {
+      schemaVersion: 2, serverTime: observedAt, generatedAt: observedAt, freshness: 'FRESH', architecture: 'amd64',
+      installedVersion: 'v2.0.0-rc.4', installedCommit: 'a'.repeat(40), uptimeSeconds: 900, rendererConfigured: !!current.business,
+      services: base.services.map(({id}) => ({id, state: 'PASS', active: 'active', observedAt})), checks: [],
+      health: {...base, ...current.patch}, ...current.detail,
+    };
+    return route.fulfill({json: {ok: true, diagnostics}});
+  };
+  await page.route(pattern, handle);
+  try {
+    for (const scenario of scenarios) {
+      current = scenario;
+      await page.reload({waitUntil: 'domcontentloaded'});
+      await whenText(page, '#header-build', 'v2.0.0-rc.4');
+      const health = scenario.patch.state ?? 'healthy';
+      await whenText(page, '#system-badge', health === 'error' ? '系统异常' : health === 'warning' ? '注意' : '系统正常');
+      assert.equal(await page.locator('#advanced-diagnostics').getAttribute('open'), null);
+      assert.equal(await page.locator('#core-health > div').count(), 3);
+      assert.equal(await page.locator('#health-alarm').isVisible(), !!scenario.patch.alerts?.length);
+      if (scenario.open) await page.locator('#advanced-diagnostics summary').click();
+      if (scenario.name === 'normal-idle') {
+        await whenText(page, '#cache-counts', '等待业务接入');
+        assert.equal(await page.locator('#reconnects').textContent(), '0');
+      }
+      if (scenario.business) {
+        await whenText(page, '#hit-rate', '75.0%');
+        assert.equal(await page.locator('#upstream-trend').isVisible(), true);
+        await whenText(page, '#local-clients', '29');
+      }
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({width, height});
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), scenario.name + ' overflow at ' + width);
+        await page.screenshot({path: path.join(artifact, 'rc4-b-' + scenario.name + '-' + width + 'x' + height + '.png'),
+          fullPage: width === 390 || scenario.open === true});
+      }
+      if (scenario.name === 'nginx-unavailable') {
+        await page.locator('#show-diagnosis').focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'service-nginx');
+        await page.locator('#channel').fill('unsaved-health-fixture');
+        await page.locator('#refresh').click();
+        await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+        assert.equal(await page.locator('#channel').inputValue(), 'unsaved-health-fixture');
+        assert.notEqual(await page.locator('#advanced-diagnostics').getAttribute('open'), null);
+      }
+    }
+    offline = true;
+    await page.locator('#refresh').click();
+    await whenText(page, '#diag-alerts', '管理 API 不可用');
+    offline = false;
+    current = scenarios[0]!;
+    await page.locator('#refresh').click();
+    await whenText(page, '#system-badge', '系统正常');
+    assert.equal(await page.locator('#health-alarm').isVisible(), false);
+  } finally {
+    await page.unroute(pattern, handle);
+  }
 }
 
 async function fixtures(tmp: string) {
@@ -165,7 +289,9 @@ async function run() {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'document overflows viewport at ' + width + 'x' + height);
     }
     await before.close();
+    await verifyHealthConsole(page, url);
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
     const trigger = page.locator('#groups button').first();
     await trigger.focus();
     await page.keyboard.press('Enter');

@@ -115,6 +115,7 @@ record_recovery_phase() (
             break
         fi
     done
+    if [[ $transaction == - && $stage != recovered ]]; then exit; fi
     [[ $transaction =~ ^[A-Za-z0-9.-]{1,120}$ ]] || exit
     temporary=$(mktemp -- /run/.overseas-cache-recovery.XXXXXX) || exit
     trap 'rm -f -- "$temporary"' EXIT
@@ -393,9 +394,13 @@ if [[ $action == recover-before-start ]]; then
         fi
     done
     if [[ -e $journal ]]; then recover_install boot; fi
-    if [[ -e $etc/backups/pending ]]; then record_recovery_phase restoring || true; fi
+    recovering_config=no
+    if [[ -e $etc/backups/pending ]]; then
+        recovering_config=yes
+        record_recovery_phase restoring || true
+    fi
     wait_for_recovery_dns recover_config --recover-before-nginx
-    if [[ ! -e $etc/backups/pending && ! -e $journal && ! -e $in_progress ]]; then
+    if [[ $recovering_config == yes && ! -e $etc/backups/pending && ! -e $journal && ! -e $in_progress ]]; then
         record_recovery_phase recovered || true
     fi
     exit 0
