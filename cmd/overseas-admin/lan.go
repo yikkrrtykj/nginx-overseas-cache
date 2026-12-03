@@ -8,17 +8,58 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/management"
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/ops"
 )
+
+// A fixed, bounded view of the current Admin process. Previous processes and
+// boots cannot supply listener observations to this API.
+type bindingView struct {
+	mu         sync.Mutex
+	policy     string
+	lan, local ops.ManagementListener
+}
+
+func (v *bindingView) observe(scope, reason string, available bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	state := "unavailable"
+	if available {
+		state = "available"
+	}
+	slot := &v.local
+	if scope == "lan" {
+		slot = &v.lan
+	}
+	*slot = ops.ManagementListener{Scope: scope, State: state, Reason: reason, ObservedAt: time.Now().UTC()}
+}
+
+func (v *bindingView) report() ops.ManagementHealthState {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	report := ops.ManagementHealthState{Policy: v.policy, PolicyPreserved: true, Listeners: []ops.ManagementListener{}}
+	for _, item := range []ops.ManagementListener{v.lan, v.local} {
+		if item.Scope == "" {
+			continue
+		}
+		report.Listeners = append(report.Listeners, item)
+		switch item.Reason {
+		case "approved-subnet-unavailable", "management-interface-ambiguous", "fixed-address-subnet-unverified":
+			report.RequiresAuthorization = true
+		}
+	}
+	return report
+}
 
 // Keep the loopback listener ready while leases change. Bind only the address
 // currently assigned on the operator-approved interface and pinned subnet.
-func watchLAN(ctx context.Context, server *http.Server, policy management.Policy, port int) {
+func watchLAN(ctx context.Context, server *http.Server, policy management.Policy, port int, view *bindingView) {
 	var observed management.Candidate
-	watchBinding(ctx, server, "lan", policy.Host, port, func() (netip.Addr, string) {
+	watchBinding(ctx, server, "lan", policy.Host, port, view, func() (netip.Addr, string) {
 		candidate, reason := policy.ObserveLAN(observed)
 		if reason == "fixed-lan" {
 			observed = candidate
@@ -27,7 +68,7 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 	})
 }
 
-func watchBinding(ctx context.Context, server *http.Server, scope, configured string, port int, target func() (netip.Addr, string)) {
+func watchBinding(ctx context.Context, server *http.Server, scope, configured string, port int, view *bindingView, target func() (netip.Addr, string)) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var listener net.Listener
@@ -40,6 +81,7 @@ func watchBinding(ctx context.Context, server *http.Server, scope, configured st
 		}
 		message := reason + " effective=" + address
 		if message != last {
+			view.observe(scope, reason, effective.IsValid())
 			log.Printf("event=management-binding scope=%s reason=%s configured=%s", scope, message, configured)
 			last = message
 		}
@@ -94,6 +136,7 @@ func watchBinding(ctx context.Context, server *http.Server, scope, configured st
 		case <-ctx.Done():
 			return
 		case <-stopped:
+			announce("listener-stopped", netip.Addr{})
 			listener, current, stopped = nil, netip.Addr{}, nil
 		case <-ticker.C:
 		}

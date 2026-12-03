@@ -104,9 +104,37 @@ install_atomic() {
     install -m "$mode" "$input" "$temporary"
     mv -fT -- "$temporary" "$destination"
 }
-event() { printf 'overseas-cache event=%s result=%s\n' "$1" "$2" >&2; }
+# Optional observability only. Keep this outside all transaction decisions.
+record_recovery_phase() (
+    local stage=$1 boot temporary transaction=-
+    IFS= read -r boot < /proc/sys/kernel/random/boot_id || exit
+    [[ $boot =~ ^[a-f0-9-]{36}$ ]] || exit
+    for marker in "$journal" "$etc/backups/pending" "$etc/backups/pending-start"; do
+        if [[ -f $marker && ! -L $marker ]]; then
+            read -r transaction _ < "$marker" || [[ -n $transaction ]] || exit
+            break
+        fi
+    done
+    [[ $transaction =~ ^[A-Za-z0-9.-]{1,120}$ ]] || exit
+    temporary=$(mktemp -- /run/.overseas-cache-recovery.XXXXXX) || exit
+    trap 'rm -f -- "$temporary"' EXIT
+    printf '1 %s %(%s)T %s %s\n' "$boot" -1 "$stage" "$transaction" > "$temporary" || exit
+    mv -fT -- "$temporary" /run/overseas-cache-recovery.status
+)
+event() {
+    printf 'overseas-cache event=%s result=%s\n' "$1" "$2" >&2
+    case "$1:$2" in
+        recovery-gate:waiting-for-upstream-dns|nginx-check:upstream-dns-unavailable) record_recovery_phase waiting-dns || true ;;
+        recovery-gate:waiting-for-validation|nginx-check:validation-timeout) record_recovery_phase validating || true ;;
+        nginx-check:invalid-configuration) record_recovery_phase configuration-invalid || true ;;
+        installation-restore:snapshot-invalid) record_recovery_phase snapshot-invalid || true ;;
+        installation-rollback:pending|installation-restore:nginx-validation-failed) record_recovery_phase blocked || true ;;
+        installation-rollback:complete|installation-restore:complete) record_recovery_phase recovered || true ;;
+    esac
+}
 nginx_check() {
     local output status
+    record_recovery_phase validating || true
     if output=$(LC_ALL=C timeout --kill-after=2s 20s nginx -t -q 2>&1); then return 0; else status=$?; fi
     if (( status == 124 || status == 137 )); then
         event nginx-check validation-timeout
@@ -136,6 +164,7 @@ nginx_activate() {
     local operation=start
     nginx_check || return 1
     if systemctl is-active --quiet nginx; then operation=reload; fi
+    record_recovery_phase starting || true
     if ! systemctl "$operation" nginx || ! systemctl is-active --quiet nginx; then
         event "nginx-$operation" failed
         return 1
@@ -330,6 +359,7 @@ recover_install() {
     [[ -z $extra ]] || die 'invalid pending installation record'
     [[ $snapshot_name =~ ^(before|pre-rollback|pre-uninstall)\.[A-Za-z0-9]{6}$ ]] ||
         die 'invalid pending installation snapshot name'
+    record_recovery_phase restoring || true
     verify_snapshot "$history/$snapshot_name" "$digest" ||
         { event installation-restore snapshot-invalid; die 'pending installation snapshot is missing or damaged'; }
     restore "$history/$snapshot_name" "$mode" || die 'pending installation restore failed'
@@ -363,7 +393,11 @@ if [[ $action == recover-before-start ]]; then
         fi
     done
     if [[ -e $journal ]]; then recover_install boot; fi
+    if [[ -e $etc/backups/pending ]]; then record_recovery_phase restoring || true; fi
     wait_for_recovery_dns recover_config --recover-before-nginx
+    if [[ ! -e $etc/backups/pending && ! -e $journal && ! -e $in_progress ]]; then
+        record_recovery_phase recovered || true
+    fi
     exit 0
 fi
 

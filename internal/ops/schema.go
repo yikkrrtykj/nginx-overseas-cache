@@ -38,6 +38,10 @@ type Service struct {
 	FDs                *int       `json:"fds,omitempty"`
 	ExecutableIdentity State      `json:"executableIdentity,omitempty"`
 	RunningMatchesDisk *bool      `json:"runningMatchesDisk,omitempty"`
+	Load               string     `json:"load,omitempty"`
+	Sub                string     `json:"sub,omitempty"`
+	Completed          bool       `json:"completed,omitempty"`
+	ImageRetained      bool       `json:"imageRetained,omitempty"`
 }
 
 type Fanout struct {
@@ -77,21 +81,26 @@ type Volume struct {
 	Total     uint64  `json:"filesystemBytes"`
 	Available uint64  `json:"filesystemAvailableBytes"`
 	Used      *uint64 `json:"cacheAllocatedBytes,omitempty"`
+	Free      *uint64 `json:"filesystemFreeBytes,omitempty"`
 }
 
 type ConsoleReport struct {
-	Schema           int        `json:"schemaVersion"`
-	At               time.Time  `json:"generatedAt"`
-	ServerTime       time.Time  `json:"serverTime"`
-	AgeMS            *int64     `json:"ageMs,omitempty"`
-	Freshness        string     `json:"freshness"`
-	CacheAt          *time.Time `json:"cacheAt,omitempty"`
-	CacheFailed      bool       `json:"cacheFailed,omitempty"`
-	Architecture     string     `json:"architecture"`
-	InstalledVersion string     `json:"installedVersion,omitempty"`
-	InstalledCommit  string     `json:"installedCommit,omitempty"`
-	UptimeSeconds    *uint64    `json:"uptimeSeconds,omitempty"`
-	Services         []Service  `json:"services"`
-	Checks           []Check    `json:"checks"`
-	Cache            *Volume    `json:"cacheVolume,omitempty"`
+	Schema             int                    `json:"schemaVersion"`
+	At                 time.Time              `json:"generatedAt"`
+	ServerTime         time.Time              `json:"serverTime"`
+	AgeMS              *int64                 `json:"ageMs,omitempty"`
+	Freshness          string                 `json:"freshness"`
+	CacheAt            *time.Time             `json:"cacheAt,omitempty"`
+	CacheFailed        bool                   `json:"cacheFailed,omitempty"`
+	Architecture       string                 `json:"architecture"`
+	InstalledVersion   string                 `json:"installedVersion,omitempty"`
+	InstalledCommit    string                 `json:"installedCommit,omitempty"`
+	UptimeSeconds      *uint64                `json:"uptimeSeconds,omitempty"`
+	Services           []Service              `json:"services"`
+	Checks             []Check                `json:"checks"`
+	Cache              *Volume                `json:"cacheVolume,omitempty"`
+	RendererConfigured *bool                  `json:"rendererConfigured,omitempty"`
+	Recovery           *RecoveryObservation   `json:"recovery,omitempty"`
+	Health             *Health                `json:"health,omitempty"`
+	Management         *ManagementHealthState `json:"management,omitempty"`
 }

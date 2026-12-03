@@ -17,9 +17,43 @@ export interface Diagnostics {
   installedVersion?: string;
   installedCommit?: string;
   uptimeSeconds?: number;
-  services: (DiagnosticPoint & { active: string; result?: string; executableIdentity?: 'PASS' | 'FAIL' | 'UNKNOWN'; runningMatchesDisk?: boolean })[] | null;
+  services: (DiagnosticPoint & { active: string; result?: string; automaticRestarts?: number; executableIdentity?: 'PASS' | 'FAIL' | 'UNKNOWN'; runningMatchesDisk?: boolean })[] | null;
   checks: DiagnosticPoint[] | null;
   cacheVolume?: { filesystemBytes: number; filesystemAvailableBytes: number };
+  rendererConfigured?: boolean;
+  recovery?: { phase: string; current: boolean; observedAt: string };
+  management?: {
+    policy: string;
+    listeners: { scope: string; state: string; reason: string; observedAt: string }[];
+    requiresAuthorization: boolean;
+    policyPreserved: boolean;
+  };
+  health?: Health;
+}
+
+export interface Evidence {
+  state: 'current' | 'retained' | 'aging' | 'expired' | 'unknown';
+  ageMs?: number;
+  observedAt?: string;
+  sampleFailed?: boolean;
+}
+export interface HealthAlert {
+  id: string;
+  severity: 'error' | 'warning';
+  component: string;
+  reasonCode: string;
+  targetId: string;
+  evidence?: Evidence;
+}
+export interface Health {
+  state: 'healthy' | 'warning' | 'error' | 'unknown';
+  phase: 'steady' | 'collecting' | 'recovering';
+  sample: Evidence;
+  services: { id: string; lifecycle: string; version: string; versionRetained?: boolean; evidence: Evidence }[];
+  checks: { id: string; result: string; evidence: Evidence }[];
+  alerts: HealthAlert[];
+  disk?: { totalBytes: number; availableBytes: number; pressureBytes: number; pressurePercent: number;
+    usedBytes?: number; reservedBytes?: number; evidence: Evidence };
 }
 
 export type State = 'loading' | 'healthy' | 'degraded' | 'unknown' | 'empty' | 'unconfigured' | 'stale' | 'unavailable' | 'error';
@@ -61,6 +95,7 @@ export interface Status {
   slowDisconnects?: number;
   queueOverflows?: number;
   goroutines?: number;
+  quality?: { link: string; recentGrowth: string[]; alertCode?: 'upstream-degraded' | 'connections-growing' };
   groups: Group[];
 }
 export interface Traffic {

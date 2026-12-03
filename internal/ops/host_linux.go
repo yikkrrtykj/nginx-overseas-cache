@@ -264,5 +264,6 @@ func filesystem(dir string) (Volume, error) {
 	if err != nil {
 		return Volume{}, err
 	}
-	return Volume{Total: stat.Blocks * uint64(stat.Bsize), Available: stat.Bavail * uint64(stat.Bsize)}, nil
+	free := stat.Bfree * uint64(stat.Bsize)
+	return Volume{Total: stat.Blocks * uint64(stat.Bsize), Available: stat.Bavail * uint64(stat.Bsize), Free: &free}, nil
 }

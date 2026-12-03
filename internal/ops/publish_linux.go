@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/configstore"
 )
 
 const fastInterval = 5 * time.Second
@@ -110,6 +112,13 @@ func (report *ConsoleReport) fast(ctx context.Context) {
 	sample := Report{Install: "v2"}
 	now := time.Now().UTC()
 	sample.pendingTransactions()
+	report.RendererConfigured = nil
+	if data, _, err := readRegular(concreteSettings, 16<<10, true); err == nil {
+		if configured, err := configstore.RendererConfigured(data); err == nil {
+			report.RendererConfigured = &configured
+		}
+	}
+	report.Recovery = readRecoveryObservation(now, sample.Checks)
 	sample.collectCache(ctx)
 	if sample.Cache != nil {
 		report.Cache, report.CacheAt, report.CacheFailed = sample.Cache, &now, false
@@ -152,12 +161,21 @@ func (report *ConsoleReport) fast(ctx context.Context) {
 		case current.State == Unknown && report.Services[index].ObservedAt != nil:
 			report.Services[index].SampleFailed = true
 		default:
+			current = preserveMismatch(current, report.Services[index])
 			report.Services[index] = current
 		}
 	}
 	if valid {
 		report.At = now
 	}
+}
+
+func preserveMismatch(next, previous Service) Service {
+	if next.Active == "active" && next.RunningMatchesDisk == nil &&
+		previous.RunningMatchesDisk != nil && !*previous.RunningMatchesDisk {
+		next.RunningMatchesDisk, next.ExecutableIdentity, next.ImageRetained = previous.RunningMatchesDisk, Fail, true
+	}
+	return next
 }
 
 func smallSnapshot(ctx context.Context) bool {
@@ -255,7 +273,14 @@ func writeConsole(path string, report ConsoleReport) error {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err := json.NewEncoder(f).Encode(report); err != nil {
+	data, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	if len(data) > 24<<10 {
+		return errors.New("diagnostics snapshot exceeds size limit")
+	}
+	if _, err := f.Write(data); err != nil {
 		return err
 	}
 	// The service's primary group is overseas-admin, and the file is root-owned.

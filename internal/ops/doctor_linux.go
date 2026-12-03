@@ -32,7 +32,7 @@ func known(s string, options ...string) string {
 }
 
 func (r *Report) collectServices(ctx context.Context) {
-	args := []string{"--no-pager", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState", "-p", "Result", "-p", "MainPID", "-p", "NRestarts"}
+	args := []string{"--no-pager", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState", "-p", "Result", "-p", "MainPID", "-p", "NRestarts", "-p", "ExecMainExitTimestampMonotonic"}
 	for _, u := range units {
 		args = append(args, u.name)
 	}
@@ -40,7 +40,7 @@ func (r *Report) collectServices(ctx context.Context) {
 	records := make(map[string]map[string]string)
 	if ctx.Err() == nil {
 		for _, block := range strings.Split(out, "\n\n") {
-			v := assignments(block, "Id", "LoadState", "ActiveState", "Result", "MainPID", "NRestarts")
+			v := assignments(block, "Id", "LoadState", "ActiveState", "SubState", "Result", "MainPID", "NRestarts", "ExecMainExitTimestampMonotonic")
 			if v["Id"] != "" {
 				records[v["Id"]] = v
 			}
@@ -49,8 +49,14 @@ func (r *Report) collectServices(ctx context.Context) {
 	for _, u := range units {
 		s := Service{ID: u.id, State: Unknown, Active: "unknown"}
 		if v, ok := records[u.name]; ok {
+			s.Load = known(v["LoadState"], "loaded", "not-found", "masked", "error")
+			s.Sub = known(v["SubState"], "running", "exited", "dead", "failed", "listening", "auto-restart", "start", "start-pre")
 			s.Active = known(v["ActiveState"], "active", "inactive", "failed", "activating", "deactivating", "reloading")
 			s.Result = known(v["Result"], "success", "resources", "timeout", "exit-code", "signal", "core-dump", "watchdog", "start-limit-hit", "oom-kill", "dependency")
+			if v["ExecMainExitTimestampMonotonic"] != "" && u.id == "recovery" && s.Result == "success" {
+				exited, _ := strconv.ParseUint(v["ExecMainExitTimestampMonotonic"], 10, 64)
+				s.Completed = exited > 0
+			}
 			switch {
 			case s.Active == "failed":
 				s.State = Fail

@@ -35,6 +35,7 @@ type Options struct {
 	Config                                configstore.Manager
 	Discovery                             *discovery.Scanner
 	NginxHealth                           func(context.Context) bool
+	Management                            func() ops.ManagementHealthState
 }
 
 type Server struct {
@@ -47,6 +48,7 @@ type Server struct {
 	apiCount, applyOK, applyFailed uint64
 	apiTime                        time.Duration
 	startedAt                      time.Time
+	quality                        qualityTracker
 }
 
 func New(opts Options) (*Server, error) {
@@ -337,13 +339,22 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, path, session strin
 		}
 		jsonReply(w, 200, map[string]any{"ok": true, "config": result.Config, "csrfToken": nonce})
 	case "/api/status":
-		jsonReply(w, 200, map[string]any{"ok": true, "status": readStatus(s.options.StatusFile, time.Now())})
+		now := time.Now()
+		data := readStatus(s.options.StatusFile, now)
+		data.Quality = s.quality.observe(data, now)
+		jsonReply(w, 200, map[string]any{"ok": true, "status": data})
 	case "/api/diagnostics":
 		if r.URL.RawQuery != "" {
 			failure(w, 400, "系统诊断不接受参数")
 			return
 		}
 		report := ops.ConsoleView(time.Now(), s.startedAt, runtime.GOARCH)
+		if s.options.Management != nil {
+			m := s.options.Management()
+			report.Management = &m
+		}
+		health := ops.AssessHealth(report, s.startedAt, report.Management)
+		report.Health = &health
 		jsonReply(w, 200, map[string]any{"ok": true, "diagnostics": report})
 	case "/api/traffic":
 		traffic := ReadTraffic(s.options.TrafficFile, time.Now())

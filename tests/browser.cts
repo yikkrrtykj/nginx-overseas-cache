@@ -12,7 +12,7 @@ const { chromium } = require('../web/node_modules/playwright-core') as typeof im
 const root = path.resolve(__dirname, '..');
 const artifact = path.resolve(process.env.OVERSEAS_SCREENSHOTS || path.join(root, 'artifacts', 'browser'));
 const executable = process.env.OVERSEAS_BROWSER_EXECUTABLE;
-const sizes = [[1920, 1080], [1440, 900], [1280, 720], [390, 844]] as const;
+const sizes = [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [390, 844]] as const;
 const oldPassword = 'Local browser fixture password';
 const newPassword = 'Updated browser fixture password';
 
@@ -88,6 +88,8 @@ async function run() {
     await page.screenshot({ path: path.join(artifact, 'v2-login.png') });
     await login(page, url, oldPassword);
     await whenText(page, '#local-clients', '29');
+    assert.equal(await page.locator('#advanced-diagnostics').evaluate((el: HTMLDetailsElement) => el.open), false);
+    await page.locator('#advanced-diagnostics summary').click();
     assert.equal(await page.locator('main > .top').count(), 1);
     assert.equal(await page.locator('aside, nav').count(), 0);
     const observedAt = new Date(Date.now() - 5000).toISOString();
