@@ -38,6 +38,12 @@ setup_v1() {
 }
 
 case "$1" in
+b13-batch-restart)
+    bash ./rc4-restart.sh
+    ;;
+b14-maintenance)
+    bash ./rc4-maintenance.sh
+    ;;
 rc4-*)
     bash ./rc4-network.sh "$1"
     ;;
@@ -48,6 +54,9 @@ prepare)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -q
     apt-get install -y nginx python3-venv curl gnupg jq
+    if [[ $(. /etc/os-release; printf '%s' "$VERSION_ID") == 24.04 ]]; then
+        apt-get install -y unattended-upgrades needrestart
+    fi
     mkdir -p v1 "$package"
     tar -xf v1.tar -C v1
     tar --strip-components=1 -xzf v2.tar.gz -C "$package"

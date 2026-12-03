@@ -56,3 +56,38 @@ Match the installed source ID and running binary identity with the package
 before changing upstream settings. The installed command supports `--version`.
 Use the [operations runbook](OPERATIONS.md) and the
 [version-bound site checklist](PREPRODUCTION-SITE-CHECKLIST.md).
+
+## RC4-B candidate qualification
+
+Use the exact product commit, Tree and artifact when evaluating RC4-B. The
+startup matrix installs that same candidate using the independent #18
+harness. The Jammy rejected-upgrade test checks both the restored files and
+the authenticated Admin endpoint after rollback. Owner VMware, on-site
+Renderer and OBS/CEF qualification remain in issue #13.
+
+### Event Maintenance
+
+1. Before event freeze, apply the organization’s approved security updates
+   and inspect `sudo overseas-ops preflight --json`. Check the loaded APT
+   timers, effective unattended-upgrade and restart policies, active
+   transactions and the reboot-required marker.
+2. Complete any recommended restart during the approved maintenance
+   window. Verify the authenticated console, Nginx traffic and Renderer
+   WebSocket data after the restart.
+3. Obtain the system administrator’s authorization before pausing
+   unattended updates for a named time window. Record the effective
+   `apt-config dump` settings and `systemctl is-enabled` and
+   `systemctl is-active` results for `apt-daily.timer` and
+   `apt-daily-upgrade.timer`. Wait for active APT or dpkg operations to
+   finish. Use a dedicated site-owned APT fragment and timer controls
+   under the site’s package-management policy. Leave other administrator
+   configuration in place.
+4. At the agreed end time, remove the event-specific override, restore the
+   recorded timer enablement and active states, and verify the effective
+   schedule with Doctor. Schedule deferred updates, any required restart
+   and the same application verification.
+
+Ubuntu documents the default unattended-upgrade configuration and the
+Noble service-restart behavior in its
+[automatic updates guide](https://documentation.ubuntu.com/server/how-to/software/automatic-updates/)
+and [24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/).

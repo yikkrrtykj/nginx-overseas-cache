@@ -37,3 +37,12 @@ Signed-off checksum and source evidence still establish archive provenance.
 Historical packages are built from verified Git objects in detached worktrees
 on disposable runners. Historical Python dependencies are scoped to the
 fixture environment and approved V1 rollback hosts.
+
+## RC4-B diagnostic data
+
+The authenticated diagnostics response publishes bounded IDs, verdicts,
+timestamps and listener scope. The recovery record is read from a fixed
+root-owned regular file and validated against boot, age and pending transaction
+evidence. It exposes no address, transaction path, journal text or credentials.
+Listener observations are scoped to the current Admin process. Access,
+CAP_DAC_READ_SEARCH and the sampler sandbox retain the existing configuration.

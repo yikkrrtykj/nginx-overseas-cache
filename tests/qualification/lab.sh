@@ -546,6 +546,53 @@ echo 'PASS read-only preflight checksum rejection, protected diagnostics and san
 )
 echo 'PASS Chromium simulated Renderer recovery; real Renderer and OBS/CEF require separate evidence'
 
+if [[ ${QUAL_RC4_B_PERF:-false} == true ]]; then
+    baseline=nginx-overseas-cache-v2.0.0-rc.4-linux-amd64
+    baseline_sha=273e78efbb944debb5b87ba680df8fbeb9df9ebd
+    mkdir "$tmp/rc4a"
+    (cd rc4a-dist; sha256sum --check --strict SHA256SUMS)
+    tar -xzf "rc4a-dist/$baseline.tar.gz" -C "$tmp/rc4a"
+    jq -e --arg sha "$baseline_sha" \
+        '.version=="v2.0.0-rc.4" and .commit==$sha and .tree=="34ef0d02fea11bf5a10efe05545e3a44abf97243" and .architecture=="amd64"' \
+        "$tmp/rc4a/$baseline/build.json"
+    printf 'phase,round,endpoint,http_code,bytes,elapsed_s\n' > "$ev/rc4-console-requests.csv"
+    printf 'phase,round,service,rss_kib,cpu_ns\n' > "$ev/rc4-console-processes.csv"
+    printf 'phase,round,generated_at,gate_at,snapshot_at,snapshot_bytes\n' > "$ev/rc4-console-sampler.csv"
+    profile_console() {
+        local phase=$1 sha=$2 n endpoint unit pid rss cpu
+        systemctl restart overseas-cache-diagnostics
+        [[ $(jq -er .commit /opt/overseas-cache-v2/build.json) == "$sha" ]]
+        login host http://127.0.0.1:23000 "$tmp/cookies"
+        for ((n=1; n<=26; n++)); do
+            ns_ip qual-biz curl --noproxy '*' -fsS --max-time 2 "$data/render" -o /dev/null
+            for endpoint in status traffic diagnostics; do
+                printf '%s,%s,%s,' "$phase" "$n" "$endpoint" >> "$ev/rc4-console-requests.csv"
+                curl -fsS --max-time 2 -b "$tmp/cookies" -o /dev/null -w '%{http_code},%{size_download},%{time_total}\n' \
+                    "http://127.0.0.1:23000/api/v2/$endpoint" >> "$ev/rc4-console-requests.csv"
+            done
+            for unit in overseas-cache-admin overseas-cache-diagnostics; do
+                pid=$(systemctl show --value -p MainPID "$unit")
+                rss=$(awk '$1=="VmRSS:" {print $2}' "/proc/$pid/status")
+                cpu=$(systemctl show --value -p CPUUsageNSec "$unit")
+                [[ $rss =~ ^[0-9]+$ && $cpu =~ ^[0-9]+$ ]]
+                printf '%s,%s,%s,%s,%s\n' "$phase" "$n" "$unit" "$rss" "$cpu" >> "$ev/rc4-console-processes.csv"
+            done
+            jq -er --arg phase "$phase" --arg round "$n" \
+                '[$phase,$round,.generatedAt,([.checks[]? | select(.id=="recovery-gate") | .observedAt][0] // ""),
+                ([.checks[]? | select(.id=="original-snapshot") | .observedAt][0] // "")] | join(",")' "$diagnostics" |
+                awk -v n="$(stat -c %s "$diagnostics")" '{print $0 "," n}' >> "$ev/rc4-console-sampler.csv"
+            sleep 3
+        done
+    }
+    profile_files=$(sha256sum "$state/admin-password.json" "$config/admin-v2.env" "$config/settings.conf")
+    bash "$tmp/rc4a/$baseline/scripts/install-admin.sh"
+    [[ $(sha256sum "$state/admin-password.json" "$config/admin-v2.env" "$config/settings.conf") == "$profile_files" ]]
+    profile_console rc4-a "$baseline_sha"
+    installer
+    [[ $(sha256sum "$state/admin-password.json" "$config/admin-v2.env" "$config/settings.conf") == "$profile_files" ]]
+    profile_console rc4-b "$candidate"
+fi
+
 # Ignore unpublished lab inputs; scan only service journals and emitted logs.
 if (journalctl -u nginx -u ws-fanout -u overseas-cache-admin -u overseas-cache-config -u qual-origin --no-pager;
     cat /var/log/overseas-cache/traffic.log /var/log/nginx/overseas-cache.access.log "$ev/lab.log") |

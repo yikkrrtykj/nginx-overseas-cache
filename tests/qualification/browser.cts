@@ -79,6 +79,7 @@ async function main() {
       assert.ok(Date.parse(system.serverTime) >= Date.parse(system.generatedAt));
       assert.equal((await context.request.get(endpoint + '?path=/etc/shadow')).status(), 400);
       assert.equal((await browser.newContext().then(guest => guest.request.get(endpoint))).status(), 401);
+      await page.locator('#advanced-diagnostics summary').click();
       await page.locator('#diag-gate').scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.getElementById('diag-gate')?.textContent === '正常');
       await page.screenshot({ path: evidence + '/admin-system-diagnostics.png' });

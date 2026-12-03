@@ -45,6 +45,7 @@ type status struct {
 	State     string `json:"state"`
 	Message   string `json:"message"`
 	fanout.Status
+	Quality *connectionQuality `json:"quality,omitempty"`
 }
 
 var tokenID = regexp.MustCompile("^[0-9a-f]{12}$")
@@ -91,7 +92,7 @@ func readStatus(path string, now time.Time) status {
 			state, message = "degraded", "部分共享组尚未完成上游握手"
 		}
 	}
-	return status{true, state, message, data}
+	return status{Available: true, State: state, Message: message, Status: data}
 }
 
 type trafficLine struct {

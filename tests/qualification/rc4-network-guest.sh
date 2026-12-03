@@ -45,6 +45,28 @@ login_at() {
             -H "Origin: $url" -H 'Content-Type: application/json' --data @- "$url/api/login" |
         jq -e '.ok == true' >/dev/null
 }
+readiness_uptime() { cut -d' ' -f1 /proc/uptime; }
+await_readiness() {
+    local deadline=$((SECONDS + 12))
+    until "$@"; do
+        (( SECONDS < deadline )) || return 1
+        sleep 0.1
+    done
+}
+rollback_https() {
+    curl --noproxy '*' -fsS --max-time 1 --cacert "$fixture/admin.crt" \
+        --resolve admin.qualification.invalid:23000:127.0.0.1 "$admin_url/login" -o /dev/null
+}
+rollback_api() {
+    local connect=(--noproxy '*' -fsS --max-time 1 --cacert "$fixture/admin.crt"
+        --resolve admin.qualification.invalid:23000:127.0.0.1)
+    printf '{"username":"admin","password":"%s"}' "$(cat lab-password)" |
+        curl "${connect[@]}" -c "$cookie" -H "Origin: $admin_url" \
+            -H 'Content-Type: application/json' --data @- "$admin_url/api/v2/login" |
+        jq -e '.ok == true' >/dev/null || return 1
+    curl "${connect[@]}" -b "$cookie" "$admin_url/api/v2/diagnostics" |
+        jq -e '.ok == true and .diagnostics.schemaVersion == 2' >/dev/null
+}
 admin_url=https://admin.qualification.invalid:23000
 admin_curl() {
     local address=$1
@@ -364,11 +386,29 @@ rc4-verify-cold-start)
     cp -a "$package/." "$staged/"
     printf 'invalid_rc4_fixture;\n' >> "$staged/nginx/sites-available/overseas-cache"
     before=$(sha256sum "$config/admin-v2.env" "$config/settings.conf" "$fixture/admin.crt" "$fixture/admin.key")
-    absent bash "$staged/scripts/install-admin.sh"
+    cookie=$(mktemp)
+    for sample in {1..10}; do
+        started=$(readiness_uptime)
+        log=$(mktemp)
+        absent bash "$staged/scripts/install-admin.sh" > "$log" 2>&1
+        restored=$(readiness_uptime)
+        grep -F 'installation-rollback result=complete' "$log"
+        rm -f -- "$log"
+        [[ $before == "$(sha256sum "$config/admin-v2.env" "$config/settings.conf" "$fixture/admin.crt" "$fixture/admin.key")" ]]
+        [[ $(systemctl show -p ActiveState --value nginx.service) == inactive && ! -e $history/pending-install ]]
+        launched=$(systemctl show --value -p ExecMainStartTimestampMonotonic "$admin")
+        [[ $launched =~ ^[1-9][0-9]*$ ]]
+        await_readiness listener 127.0.0.1
+        listening=$(readiness_uptime)
+        await_readiness rollback_https
+        tls=$(readiness_uptime)
+        await_readiness rollback_api
+        authenticated=$(readiness_uptime)
+        printf 'B12 sample=%s attempt_started_uptime_s=%s restore_observed_uptime_s=%s process_started_monotonic_us=%s listener_observed_uptime_s=%s tls_observed_uptime_s=%s authenticated_api_observed_uptime_s=%s manual_intervention=no\n' \
+            "$sample" "$started" "$restored" "$launched" "$listening" "$tls" "$authenticated"
+    done
+    rm -f -- "$cookie"
     rm -rf -- "$staged"
-    [[ $before == "$(sha256sum "$config/admin-v2.env" "$config/settings.conf" "$fixture/admin.crt" "$fixture/admin.key")" ]]
-    [[ $(systemctl show -p ActiveState --value nginx.service) == inactive && ! -e $history/pending-install ]]
-    login_at 127.0.0.1
     measure rc4-rejected-upgrade-restored-inactive
     bash "$package/scripts/install-admin.sh"
     health

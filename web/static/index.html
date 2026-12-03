@@ -12,7 +12,7 @@
 <main id="main">
     <header class="top" id="overview">
       <div><h1>Overseas Cache</h1><p id="header-build">读取版本…</p></div>
-      <div class="top-actions"><span id="status-badge" class="status" data-tone="loading">读取中</span><button id="refresh" type="button" class="quiet" aria-label="刷新运行数据"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh"></use></svg>刷新</button><button id="password-open" class="quiet" type="button">修改密码</button><button id="logout" class="quiet" type="button">退出登录</button></div>
+      <div class="top-actions"><span id="system-badge" class="status" data-tone="loading" role="status">正在采集</span><button id="refresh" type="button" class="quiet" aria-label="刷新运行数据"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh"></use></svg>刷新</button><button id="password-open" class="quiet" type="button">修改密码</button><button id="logout" class="quiet" type="button">退出登录</button></div>
     </header>
     <div class="dashboard">
       <section aria-label="连接指标" class="metrics" id="metrics" aria-busy="true">
@@ -23,7 +23,7 @@
         <div><span>减少的连接</span><strong id="saved">—</strong><small>较每客户端直连估算</small></div>
       </section>
       <section id="connections" class="panel" aria-labelledby="connections-title">
-        <div class="section-head"><div><h2 id="connections-title">共享连接</h2><p id="connections-description">正在读取 Fanout 状态</p></div><time class="mono" id="status-time">—</time></div>
+        <div class="section-head"><div><h2 id="connections-title">共享连接</h2><p id="connections-description">正在读取 Fanout 状态</p></div><span id="status-badge" class="status" data-tone="loading">读取中</span></div>
         <div class="table-wrap" tabindex="0" aria-label="共享组列表">
           <table>
             <thead><tr><th scope="col">来源 / 频道</th><th scope="col">模式</th><th scope="col">上游状态</th><th scope="col" class="num">已握手 / 客户端</th><th scope="col" class="num">队列</th><th scope="col" class="num">重连</th></tr></thead>
@@ -41,24 +41,46 @@
           <div id="cache-counts" class="data-list"><p class="empty">正在读取访问日志…</p></div>
         </section>
         <section id="diagnostics" class="panel" aria-labelledby="diagnostics-title">
-          <div class="section-head"><div><h2 id="diagnostics-title">系统诊断</h2></div><span class="status" id="diag-freshness" data-tone="loading" role="status">正在采集</span></div>
-          <dl class="data-list diag-list">
-            <div><dt>安装版本</dt><dd id="diag-build">正在采集</dd></div>
-            <div><dt>宿主架构 / 运行时间</dt><dd id="diag-host">正在采集</dd></div>
-            <div><dt>Recovery Gate</dt><dd id="diag-gate">正在采集</dd></div>
-            <div><dt>安装 / 配置事务</dt><dd id="diag-pending">正在采集</dd></div>
-            <div><dt>回滚快照</dt><dd id="diag-snapshot">正在采集</dd></div>
-            <div><dt>缓存卷可用 / 总量</dt><dd id="diag-cache">正在采集</dd></div>
-            <div><dt>系统采样时间</dt><dd id="diag-time">正在采集</dd></div>
-            <div><dt>Admin API</dt><dd id="diag-admin">等待响应</dd></div>
-            <div><dt>Nginx 流量证据</dt><dd id="diag-nginx">—</dd></div>
-            <div><dt>Fanout 运行时间</dt><dd id="uptime">—</dd></div>
-            <div><dt>上游重连</dt><dd id="reconnects">—</dd></div>
-            <div><dt>慢客户端断开</dt><dd id="slow-clients">—</dd></div>
-            <div><dt>发送队列溢出</dt><dd id="overflows">—</dd></div>
-            <div><dt>Go 协程</dt><dd id="goroutines">—</dd></div>
+          <div class="section-head"><h2 id="diagnostics-title">系统健康</h2><time id="sample-age">正在采集</time></div>
+          <div id="health-alarm" class="health-alarm" hidden>
+            <p id="health-alarm-text" role="status"></p>
+            <button id="show-diagnosis" type="button" class="quiet">展开排查</button>
+          </div>
+          <dl class="core-health" id="core-health">
+            <div><dt>Nginx</dt><dd id="health-nginx">—</dd></div>
+            <div><dt>Fanout</dt><dd id="health-fanout">—</dd></div>
+            <div><dt>Admin</dt><dd id="health-admin">—</dd></div>
           </dl>
-          <dl class="data-list diag-list" id="diag-services"></dl>
+          <div class="volume-health" id="volume-health" tabindex="-1">
+            <div><span>缓存卷空间压力</span><strong id="volume-percent">—</strong></div>
+            <progress id="volume-meter" max="100" aria-label="缓存卷空间压力"></progress>
+            <small id="volume-size">等待容量样本</small>
+          </div>
+          <dl class="core-health quality-health" id="diag-quality" tabindex="-1">
+            <div><dt>上游重连</dt><dd id="reconnects">—</dd></div>
+            <div><dt>慢端断开</dt><dd id="slow-clients">—</dd></div>
+            <div><dt>队列溢出</dt><dd id="overflows">—</dd></div>
+          </dl>
+          <p class="health-meta"><span>自启动累计</span><span>系统 <strong id="system-uptime">—</strong><span> · </span>Fanout <strong id="uptime">—</strong></span></p>
+          <details id="advanced-diagnostics">
+            <summary><span>高级诊断</span><span id="diag-summary">正在采集</span></summary>
+            <ul id="diag-alerts" class="diagnostic-alerts" aria-label="当前告警" hidden></ul>
+            <dl class="data-list diag-list">
+              <div><dt>安装版本 / Commit</dt><dd id="diag-build">—</dd></div>
+              <div tabindex="-1" id="diag-recovery-gate"><dt>Recovery Gate</dt><dd id="diag-gate">—</dd></div>
+              <div tabindex="-1" id="diag-pending-install"><dt>安装事务</dt><dd id="diag-install">—</dd></div>
+              <div tabindex="-1" id="diag-pending-config"><dt>配置事务</dt><dd id="diag-config">—</dd></div>
+              <div tabindex="-1" id="diag-original-snapshot"><dt>回滚快照</dt><dd id="diag-snapshot">—</dd></div>
+              <div tabindex="-1" id="diag-cache"><dt>缓存卷容量明细</dt><dd id="diag-volume">—</dd></div>
+              <div><dt>采样证据</dt><dd tabindex="-1" id="diag-freshness">正在采集</dd></div>
+              <div tabindex="-1" id="diag-management"><dt>管理入口与回退</dt><dd id="management-state">—</dd></div>
+              <div tabindex="-1" id="diag-recovery"><dt>Nginx 恢复</dt><dd id="recovery-state">—</dd></div>
+              <div><dt>系统维护策略</dt><dd id="maintenance-state">—</dd></div>
+              <div><dt>Go 协程</dt><dd id="goroutines">—</dd></div>
+            </dl>
+            <dl class="data-list diag-list" id="diag-services" tabindex="-1"></dl>
+            <p class="health-meta">完整本机排障可使用 <code>overseas-ops doctor --deep</code></p>
+          </details>
         </section>
       </div>
       <section id="configuration" class="panel" aria-labelledby="config-title">

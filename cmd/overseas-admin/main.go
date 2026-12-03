@@ -95,8 +95,16 @@ func main() {
 	}
 	bind := policy.Host
 	networks := policy.Networks
+	binding := &bindingView{policy: "explicit"}
+	if ip, err := netip.ParseAddr(policy.Host); err == nil && ip.IsLoopback() {
+		binding.policy = "loopback"
+	}
 	if policy.ManagedLAN() {
 		bind = "127.0.0.1"
+		binding.policy = "fixed-lan"
+		if policy.Interface != "" {
+			binding.policy = "pinned-lan"
+		}
 		// Local recovery access uses the same authentication and TLS policy.
 		networks += ",127.0.0.1/32"
 	}
@@ -110,6 +118,7 @@ func main() {
 		Config:          configstore.NewClient(env("OVERSEAS_CONFIG_SOCKET", "/run/overseas-cache-config.sock")),
 		Assets:          web.Assets(),
 		NginxHealth:     nginxHealth,
+		Management:      binding.report,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -130,16 +139,26 @@ func main() {
 	defer stop()
 	exited := make(chan error, 1)
 	if policy.ManagedLAN() {
-		go watchLAN(ctx, server, policy, *port)
-		go watchBinding(ctx, server, "loopback", policy.Host, *port, func() (netip.Addr, string) {
+		go watchLAN(ctx, server, policy, *port, binding)
+		go watchBinding(ctx, server, "loopback", policy.Host, *port, binding, func() (netip.Addr, string) {
 			return netip.MustParseAddr("127.0.0.1"), "loopback-ready"
 		})
 	} else {
 		go func() {
+			listener, err := net.Listen("tcp", server.Addr)
+			if err != nil {
+				exited <- err
+				return
+			}
+			scope := "explicit"
+			if binding.policy == "loopback" {
+				scope = "loopback"
+			}
+			binding.observe(scope, "listener-ready", true)
 			if *cert != "" {
-				exited <- server.ListenAndServeTLS("", "")
+				exited <- server.ServeTLS(listener, "", "")
 			} else {
-				exited <- server.ListenAndServe()
+				exited <- server.Serve(listener)
 			}
 		}()
 		log.Printf("overseas-admin %s listening on %s", version, server.Addr)

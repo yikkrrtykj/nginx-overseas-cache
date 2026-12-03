@@ -51,6 +51,13 @@ func settings(data []byte) (channel, account, token string, err error) {
 	return
 }
 
+// RendererConfigured reports the presence of a valid non-placeholder token.
+// It exposes no credentials or renderer identifiers to diagnostics.
+func RendererConfigured(data []byte) (bool, error) {
+	_, _, token, err := settings(data)
+	return err == nil && token != "REPLACE_WITH_REAL_TOKEN", err
+}
+
 type upstreamField struct {
 	re  *regexp.Regexp
 	cdn bool
