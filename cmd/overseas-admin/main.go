@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -92,13 +93,20 @@ func main() {
 	if err := policy.Validate(); err != nil {
 		log.Fatal(err)
 	}
+	bind := policy.Host
+	networks := policy.Networks
+	if policy.ManagedLAN() {
+		bind = "127.0.0.1"
+		// Local recovery access uses the same authentication and TLS policy.
+		networks += ",127.0.0.1/32"
+	}
 
 	handler, err := admin.New(admin.Options{
 		PasswordFile:    env("OVERSEAS_ADMIN_PASSWORD_FILE", "/var/lib/overseas-cache-admin/admin-password.json"),
 		StatusFile:      env("OVERSEAS_FANOUT_STATUS", "/run/ws-fanout/status.json"),
 		TrafficFile:     env("OVERSEAS_TRAFFIC_LOG", "/var/log/overseas-cache/traffic.log"),
 		AllowedHosts:    env("OVERSEAS_ADMIN_ALLOWED_HOSTS", ""),
-		AllowedNetworks: policy.Networks,
+		AllowedNetworks: networks,
 		Config:          configstore.NewClient(env("OVERSEAS_CONFIG_SOCKET", "/run/overseas-cache-config.sock")),
 		Assets:          web.Assets(),
 		NginxHealth:     nginxHealth,
@@ -107,24 +115,35 @@ func main() {
 		log.Fatal(err)
 	}
 	server := &http.Server{
-		Addr: net.JoinHostPort(*host, strconv.Itoa(*port)), Handler: handler,
+		Addr: net.JoinHostPort(bind, strconv.Itoa(*port)), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 82 * time.Second, IdleTimeout: 30 * time.Second,
 		MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	if *cert != "" {
+		pair, err := tls.LoadX509KeyPair(*cert, *key)
+		if err != nil {
+			log.Fatal("Admin TLS certificate and key could not be loaded")
+		}
+		server.TLSConfig.Certificates = []tls.Certificate{pair}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	exited := make(chan error, 1)
-	if policy.Interface != "" {
+	if policy.ManagedLAN() {
 		go watchLAN(ctx, server, policy, *port)
+		go watchBinding(ctx, server, "loopback", policy.Host, *port, func() (netip.Addr, string) {
+			return netip.MustParseAddr("127.0.0.1"), "loopback-ready"
+		})
+	} else {
+		go func() {
+			if *cert != "" {
+				exited <- server.ListenAndServeTLS("", "")
+			} else {
+				exited <- server.ListenAndServe()
+			}
+		}()
+		log.Printf("overseas-admin %s listening on %s", version, server.Addr)
 	}
-	go func() {
-		if *cert != "" {
-			exited <- server.ListenAndServeTLS(*cert, *key)
-		} else {
-			exited <- server.ListenAndServe()
-		}
-	}()
-	log.Printf("overseas-admin %s listening on %s", version, server.Addr)
 	select {
 	case err := <-exited:
 		if !errors.Is(err, http.ErrServerClosed) {

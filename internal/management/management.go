@@ -72,14 +72,17 @@ func (p Policy) Validate() error {
 }
 
 func Candidates() []Candidate {
+	return candidates(netip.Addr{})
+}
+
+func candidates(fixed netip.Addr) []Candidate {
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
 	var result []Candidate
 	for _, intf := range interfaces {
-		if intf.Flags&net.FlagUp == 0 || intf.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 ||
-			!interfaceName.MatchString(intf.Name) {
+		if intf.Flags&net.FlagUp == 0 || !interfaceName.MatchString(intf.Name) {
 			continue
 		}
 		addresses, err := intf.Addrs()
@@ -88,7 +91,8 @@ func Candidates() []Candidate {
 		}
 		for _, addr := range addresses {
 			p, err := netip.ParsePrefix(addr.String())
-			if err == nil && trustedSubnet(p) {
+			eligible := intf.Flags&(net.FlagLoopback|net.FlagPointToPoint) == 0 && trustedSubnet(p)
+			if err == nil && (eligible || p.Addr() == fixed) {
 				result = append(result, Candidate{intf.Name, p.Addr(), p.Masked()})
 			}
 		}
@@ -139,18 +143,98 @@ func Discover(requested string) Candidate {
 }
 
 func (p Policy) CurrentLAN() netip.Addr {
-	if p.Interface == "" {
-		return netip.Addr{}
+	c, _ := p.ObserveLAN(Candidate{})
+	return c.Address
+}
+
+func (p Policy) ObserveLAN(observed Candidate) (Candidate, string) {
+	fixed, _ := netip.ParseAddr(p.Host)
+	if p.Interface != "" {
+		fixed = netip.Addr{}
 	}
-	var address netip.Addr
-	for _, candidate := range Candidates() {
-		if candidate.Interface != p.Interface || candidate.Subnet.String() != p.Subnet {
+	return p.ResolveLAN(candidates(fixed), observed)
+}
+
+func (p Policy) ManagedLAN() bool {
+	ip, _ := netip.ParseAddr(p.Host)
+	return p.Interface != "" || (ip.Is4() && ip.IsPrivate())
+}
+
+// ResolveLAN never treats a broad ACL as proof of the old subnet. A lease
+// can move only inside a locally observed subnet or a precise configured ACL.
+// observed is the previously assigned fixed address on this process's interface.
+func (p Policy) ResolveLAN(candidates []Candidate, observed Candidate) (Candidate, string) {
+	if p.Interface != "" {
+		c := onlyCandidate(candidates, func(c Candidate) bool {
+			return c.Interface == p.Interface && c.Subnet.String() == p.Subnet
+		})
+		if c.Address.IsValid() {
+			return c, "pinned-lan"
+		}
+		return Candidate{}, "approved-subnet-unavailable"
+	}
+	ip, _ := netip.ParseAddr(p.Host)
+	if !ip.Is4() || !ip.IsPrivate() {
+		return Candidate{}, "unmanaged"
+	}
+	fixed := onlyCandidate(candidates, func(c Candidate) bool { return c.Address == ip })
+	if fixed.Address.IsValid() {
+		return fixed, "fixed-lan"
+	}
+	// An address assigned more than once cannot identify a management interface.
+	for _, c := range candidates {
+		if c.Address == ip {
+			return Candidate{}, "management-interface-ambiguous"
+		}
+	}
+	var eligible []Candidate
+	for _, c := range candidates {
+		if c.Subnet.Contains(ip) && p.allows(c.Address) &&
+			((observed.Address == ip && c.Interface == observed.Interface && c.Subnet == observed.Subnet) ||
+				(!observed.Address.IsValid() && p.hasACL(c.Subnet))) {
+			eligible = append(eligible, c)
+		}
+	}
+	switch len(eligible) {
+	case 1:
+		return eligible[0], "fixed-address-migrated"
+	case 0:
+		return Candidate{}, "fixed-address-subnet-unverified"
+	default:
+		return Candidate{}, "management-interface-ambiguous"
+	}
+}
+
+func onlyCandidate(candidates []Candidate, match func(Candidate) bool) Candidate {
+	var selected Candidate
+	for _, c := range candidates {
+		if !match(c) {
 			continue
 		}
-		if address.IsValid() {
-			return netip.Addr{}
+		if selected.Address.IsValid() {
+			return Candidate{}
 		}
-		address = candidate.Address
+		selected = c
 	}
-	return address
+	return selected
+}
+
+func (p Policy) hasACL(subnet netip.Prefix) bool {
+	for _, value := range strings.Split(p.Networks, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(value))
+		if err == nil && prefix.Masked() == subnet {
+			return true
+		}
+	}
+	return false
+}
+
+func (p Policy) allows(ip netip.Addr) bool {
+	for _, value := range strings.Split(p.Networks, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(value))
+		if err == nil && prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

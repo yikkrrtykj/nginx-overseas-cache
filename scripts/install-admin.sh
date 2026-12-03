@@ -31,14 +31,16 @@ recovery_dir=/usr/local/lib/overseas-cache
 upstream=/etc/nginx/conf.d/proxy-cache.conf
 site=/etc/nginx/sites-available/overseas-cache
 enabled=/etc/nginx/sites-enabled/overseas-cache
+nginx_startup=/etc/systemd/system/nginx.service.d/overseas-cache-startup.conf
 lock=$etc/.config.lock
 legacy_lock=/run/overseas-cache-admin.lock
 units=(ws-fanout.service overseas-cache-admin.service overseas-cache-config.service overseas-cache-config.socket overseas-cache-diagnostics.service)
 paths=("$upstream" "$site" "$enabled" "$etc/settings.conf" "$etc/admin-password.json"
-    "$etc/admin-v2.env" "$state_password" "$app"
+    "$etc/admin-v2.env" "$state_password" "$app" "$nginx_startup"
+    /etc/systemd/system/overseas-cache-nginx-check.service
     /etc/logrotate.d/overseas-cache-v2)
 for unit in "${units[@]}"; do paths+=("/etc/systemd/system/$unit"); done
-for cmd in nginx systemctl flock install runuser awk dpkg tar sha256sum; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
+for cmd in nginx systemctl flock install runuser awk dpkg tar sha256sum timeout; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
 
 if [[ $action == install ]]; then
     [[ -x $source_dir/bin/overseas-ops && -f $source_dir/build.json ]] ||
@@ -102,8 +104,43 @@ install_atomic() {
     install -m "$mode" "$input" "$temporary"
     mv -fT -- "$temporary" "$destination"
 }
-nginx_reload() {
-    nginx -t -q >/dev/null 2>&1 && systemctl reload nginx && systemctl is-active --quiet nginx
+event() { printf 'overseas-cache event=%s result=%s\n' "$1" "$2" >&2; }
+nginx_check() {
+    local output status
+    if output=$(LC_ALL=C timeout --kill-after=2s 20s nginx -t -q 2>&1); then return 0; else status=$?; fi
+    if (( status == 124 || status == 137 )); then
+        event nginx-check validation-timeout
+        return 76
+    elif [[ $output == *'host not found in upstream'* ]]; then
+        event nginx-check upstream-dns-unavailable
+        return 75
+    else
+        event nginx-check invalid-configuration
+    fi
+    return 1
+}
+wait_for_recovery_dns() {
+    local status
+    # A dependent job that has not reached ExecStart cannot use Restart=.
+    while true; do
+        if "$@"; then return 0; else status=$?; fi
+        case $status in
+            75) event recovery-gate waiting-for-upstream-dns ;;
+            76) event recovery-gate waiting-for-validation ;;
+            *) return "$status" ;;
+        esac
+        sleep 10
+    done
+}
+nginx_activate() {
+    local operation=start
+    nginx_check || return 1
+    if systemctl is-active --quiet nginx; then operation=reload; fi
+    if ! systemctl "$operation" nginx || ! systemctl is-active --quiet nginx; then
+        event "nginx-$operation" failed
+        return 1
+    fi
+    event "nginx-$operation" ok
 }
 valid_captured_password() {
     local file=$1 size
@@ -130,6 +167,11 @@ capture_password() {
 remember() {
     local directory=$1 path unit
     mkdir "$directory"
+    if systemctl is-active --quiet nginx; then
+        printf 'active\n' > "$directory/nginx.state"
+    else
+        printf 'stopped\n' > "$directory/nginx.state"
+    fi
     for path in "${paths[@]}"; do
         if [[ ! -e $path && ! -L $path ]]; then continue; fi
         if [[ $path == "$state_password" ]]; then
@@ -236,8 +278,12 @@ restore() {
     done
     systemctl daemon-reload || return 1
     (( status == 0 )) || return 1
-    nginx -t -q >/dev/null 2>&1 || { printf 'Restored Nginx configuration did not validate.\n' >&2; return 1; }
-    if [[ $mode == online ]]; then allow_activation || return 1; fi
+    if [[ $mode == boot ]]; then
+        wait_for_recovery_dns nginx_check || { event installation-restore nginx-validation-failed; return 1; }
+    else
+        nginx_check || { event installation-restore nginx-validation-failed; return 1; }
+        allow_activation || return 1
+    fi
     for unit in overseas-cache-config.socket overseas-cache-config.service ws-fanout.service overseas-cache-admin.service overseas-cache-diagnostics.service; do
         if [[ -f $directory/$unit.active ]]; then
             systemctl reset-failed "$unit" 2>/dev/null || true
@@ -251,10 +297,11 @@ restore() {
     done
     if [[ $mode == boot ]]; then
         return "$status"
-    elif systemctl is-active --quiet nginx; then
-        nginx_reload || status=1
+    elif [[ -f $directory/nginx.state && $(< "$directory/nginx.state") == stopped ]]; then
+        # Restore the prior service intent and cancel any trial retry.
+        systemctl stop nginx || status=1
     else
-        systemctl start nginx || status=1
+        nginx_activate || status=1
     fi
     return "$status"
 }
@@ -284,14 +331,15 @@ recover_install() {
     [[ $snapshot_name =~ ^(before|pre-rollback|pre-uninstall)\.[A-Za-z0-9]{6}$ ]] ||
         die 'invalid pending installation snapshot name'
     verify_snapshot "$history/$snapshot_name" "$digest" ||
-        die 'pending installation snapshot is missing or damaged'
+        { event installation-restore snapshot-invalid; die 'pending installation snapshot is missing or damaged'; }
     restore "$history/$snapshot_name" "$mode" || die 'pending installation restore failed'
     finish_pending
+    event installation-restore complete
     printf 'Recovered interrupted installation from %s.\n' "$snapshot_name"
 }
 recover_config() {
-    local option=$1 helper=$recovery_dir/config-helper
-    [[ -e $etc/backups/pending ]] || return 0
+    local option=$1 helper=$recovery_dir/config-helper status=0
+    [[ -e $etc/backups/pending || -e $etc/backups/pending-start ]] || return 0
     # Online callers can recover directly from a verified package, including
     # on hosts where the persistent gate was never installed or is damaged.
     if [[ $action != recover-before-start && -x $source_dir/bin/config-helper ]]; then
@@ -299,8 +347,9 @@ recover_config() {
     fi
     [[ -x $helper ]] || die 'recovery configuration helper missing; use recover from a verified release'
     flock -u 9
-    "$helper" "$option"
+    "$helper" "$option" || status=$?
     flock -w 85 9 || die 'configuration lock is busy'
+    return "$status"
 }
 
 if [[ $action == recover-before-start ]]; then
@@ -314,7 +363,7 @@ if [[ $action == recover-before-start ]]; then
         fi
     done
     if [[ -e $journal ]]; then recover_install boot; fi
-    recover_config --recover-before-nginx
+    wait_for_recovery_dns recover_config --recover-before-nginx
     exit 0
 fi
 
@@ -327,8 +376,10 @@ rollback_install() {
     if (( code != 0 )) && [[ -n $snapshot && -e $journal ]]; then
         rm -f -- "$in_progress" || true
         if verify_snapshot "$snapshot" '' && restore "$snapshot" online && finish_pending; then
+            event installation-rollback complete
             printf 'Install failed. Previous installation restored.\n' >&2
         else
+            event installation-rollback pending
             printf 'Install failed. Automatic recovery incomplete. Snapshot %s\n' "$snapshot" >&2
         fi
     fi
@@ -374,7 +425,12 @@ if [[ $action == install ]]; then
 fi
 if [[ -e $journal ]]; then recover_install online; fi
 rm -f -- "$in_progress"
-if systemctl is-active --quiet nginx; then recover_config --recover; else recover_config --recover-before-nginx; fi
+if systemctl is-active --quiet nginx; then
+    recover_config --recover
+else
+    # Keep the online stop callback even while Nginx is activating or retrying.
+    recover_config --recover-without-reload
+fi
 if [[ $action == recover ]]; then exit 0; fi
 
 if [[ $action == rollback || $action == uninstall ]]; then
@@ -534,6 +590,9 @@ ln -sfn "$site" "$enabled"
 for unit in "${units[@]}"; do
     install_atomic "$source_dir/systemd/v2/$unit" "/etc/systemd/system/$unit" 0644
 done
+install_atomic "$source_dir/systemd/v2/nginx-startup.conf" "$nginx_startup" 0644
+install_atomic "$source_dir/systemd/v2/overseas-cache-nginx-check.service" \
+    /etc/systemd/system/overseas-cache-nginx-check.service 0644
 
 cat > "$workspace/logrotate" <<'EOF'
 /var/log/overseas-cache/traffic.log {
@@ -552,15 +611,16 @@ cat > "$workspace/logrotate" <<'EOF'
 EOF
 install_atomic "$workspace/logrotate" /etc/logrotate.d/overseas-cache-v2 0644
 systemctl daemon-reload
-nginx -t -q >/dev/null 2>&1 || die 'Nginx validation failed before service activation'
+nginx_check || die 'Nginx validation failed before service activation'
 printf 'Install phase: trial service activation and health checks.\n'
 allow_activation
 systemctl reset-failed ws-fanout.service overseas-cache-admin.service 2>/dev/null || true
 systemctl enable --now ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service overseas-cache-diagnostics.service >/dev/null
-nginx_reload || die 'Nginx validation or reload failed'
+nginx_activate || die 'Nginx validation or activation failed'
 for service in ws-fanout.service overseas-cache-config.socket overseas-cache-admin.service overseas-cache-diagnostics.service; do
     systemctl is-active --quiet "$service" || die "unit failed to start: $service"
 done
+"$app/bin/overseas-ops" management-health || { event management-binding no-owned-endpoint; die 'Admin listener is not ready'; }
 if command -v curl >/dev/null; then
     curl --noproxy '*' --fail --silent --show-error --retry 5 --retry-connrefused \
         --max-time 2 http://127.0.0.1:3001/healthz >/dev/null

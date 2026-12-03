@@ -125,19 +125,27 @@ func (r *Report) management(ctx context.Context) {
 	policy := managementPolicy(string(data))
 	if err := policy.Validate(); err != nil {
 		r.add("management", Fail, err.Error(), "Review the explicit management bind, subnet ACL and HTTP or TLS settings")
-	} else if policy.Interface != "" && !policy.CurrentLAN().IsValid() {
-		r.add("management", Warn, "Approved management subnet is not currently assigned; loopback remains available", "Confirm the interface and DHCP lease")
+	} else if r.Mode != "doctor" && policy.ManagedLAN() && !policy.CurrentLAN().IsValid() {
+		r.add("management", Warn, "The configured management address or approved subnet is unavailable", "Confirm the lease and interface; check the owned loopback listener or the Admin unit journal")
 	} else {
 		r.add("management", Pass, "Configured management listener and ACL policy are valid", "Verify actual reachability on the approved management network")
-		if address := policy.CurrentLAN(); r.Mode == "doctor" && address.IsValid() {
-			active, known := adminLANListener(ctx, address)
-			switch {
-			case !known:
-				r.add("management-listener", Unknown, "Management LAN listener ownership could not be inspected", "Run Doctor as root with iproute2 installed")
-			case !active:
-				r.add("management-listener", Warn, "Management LAN address has no socket owned by Admin", "Use loopback and check port ownership and the Admin unit journal")
-			default:
-				r.add("management-listener", Pass, "Admin owns the listener on the current approved LAN address", "")
+	}
+	if r.Mode == "doctor" && policy.ManagedLAN() {
+		sockets := adminSockets(ctx)
+		switch {
+		case !sockets.known:
+			r.add("management-listener", Unknown, "Management LAN listener ownership could not be inspected", "Run Doctor as root with iproute2 installed")
+			r.add("management-loopback", Unknown, "The loopback listener could not be inspected", "Run Doctor as root with iproute2 installed")
+		default:
+			if sockets.lan.IsValid() {
+				r.add("management-listener", Pass, "Admin owns the effective LAN listener", "")
+			} else {
+				r.add("management-listener", Warn, "Admin does not own a LAN listener", "Check the approved subnet, port ownership and the Admin unit journal")
+			}
+			if sockets.loopback {
+				r.add("management-loopback", Pass, "Admin owns the loopback socket", "")
+			} else {
+				r.add("management-loopback", Warn, "Admin does not own the loopback socket", "Inspect the Admin unit and port ownership")
 			}
 		}
 	}
@@ -198,10 +206,23 @@ func transactionMarker(path string) (bool, error) {
 }
 
 func (r *Report) pendingTransactions() {
-	for _, entry := range []struct{ id, path string }{
-		{"pending-install", stateDir + "/pending-install"}, {"pending-config", configDir + "/backups/pending"},
+	for _, entry := range []struct {
+		id    string
+		paths []string
+	}{
+		{"pending-install", []string{stateDir + "/pending-install"}},
+		{"pending-config", []string{configDir + "/backups/pending", configDir + "/backups/pending-start"}},
 	} {
-		pending, err := transactionMarker(entry.path)
+		var pending bool
+		var err error
+		for _, path := range entry.paths {
+			var exists bool
+			exists, err = transactionMarker(path)
+			pending = pending || exists
+			if err != nil {
+				break
+			}
+		}
 		switch {
 		case err != nil:
 			r.add(entry.id, Unknown, "Transaction state cannot be trusted or read", "Inspect recovery state as root")

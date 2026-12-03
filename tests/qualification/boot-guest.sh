@@ -38,6 +38,9 @@ setup_v1() {
 }
 
 case "$1" in
+rc4-*)
+    bash ./rc4-network.sh "$1"
+    ;;
 prepare)
     cat /etc/os-release
     uname -a
@@ -73,7 +76,9 @@ fresh-lan)
     install -d -m 0750 -o root -g www-data /var/cache/nginx
     mkdir -p "$config"
     "$package/bin/overseas-admin" --init-password-file "$config/admin-password.json" < "$password_file"
+    systemctl stop nginx
     product_install
+    systemctl is-active --quiet nginx
     grep -Fqx "OVERSEAS_ADMIN_ALLOW_HTTP=yes" "$config/admin-v2.env"
     ;&
 fresh-lan-reboot)
@@ -96,6 +101,8 @@ fresh-lan-reboot)
     ;;
 fresh-lan-uninstall)
     product_install uninstall
+    [[ $(systemctl show -p ActiveState --value nginx.service) == inactive ]]
+    systemctl start nginx
     mv "$history" /home/qualification/fresh-install-snapshot
     rm -f "$config/admin-password.json"
     ;;

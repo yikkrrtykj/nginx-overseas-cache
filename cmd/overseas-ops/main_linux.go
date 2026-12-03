@@ -49,6 +49,12 @@ func run(args []string) int {
 			}
 			fmt.Print(result)
 			return 0
+		case "management-health":
+			if err := ops.ManagementHealth(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			return 0
 		}
 	}
 	if len(args) == 2 && args[0] == "management-env" {

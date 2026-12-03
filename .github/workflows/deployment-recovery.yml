@@ -44,6 +44,7 @@ jobs:
           ( cd dist && sha256sum --check SHA256SUMS )
           bash tests/qualification/build-baselines.sh
           bash tests/qualification/build-baselines.sh rc2
+          bash tests/qualification/build-baselines.sh rc3
       - uses: actions/upload-artifact@v6
         with:
           name: recovery-linux-release
@@ -63,6 +64,11 @@ jobs:
         with:
           name: recovery-rc2-baseline
           path: rc2-dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: recovery-rc3-baseline
+          path: rc3-dist/
           if-no-files-found: error
   reboot:
     needs: candidate
@@ -91,6 +97,11 @@ jobs:
         with:
           name: recovery-rc2-baseline
           path: rc2-dist
+      - uses: actions/download-artifact@v7
+        if: matrix.release == '22.04'
+        with:
+          name: recovery-rc3-baseline
+          path: rc3-dist
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring

@@ -11,4 +11,5 @@ ConditionPathExists=|/etc/nginx/overseas-cache/backups/pending
 Type=oneshot
 UMask=0077
 ExecStart=/usr/local/lib/overseas-cache/install-admin.sh recover-before-start
-TimeoutStartSec=150
+# Retain the ordered start jobs while upstream DNS or validation is pending.
+TimeoutStartSec=infinity

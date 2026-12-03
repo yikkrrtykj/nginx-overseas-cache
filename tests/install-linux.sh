@@ -37,6 +37,16 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=webcoder.atum.live \
     -keyout "$tmp/key.pem" -out "$tmp/cert.pem" >/dev/null 2>&1
 sudo systemd-run --unit v2-fixture-origin /usr/bin/python3 "$root/tests/origin_fixture.py" "$tmp/cert.pem" "$tmp/key.pem"
 sudo systemctl enable --now nginx
+# Reproduce a failed unit with a valid committed configuration. Remove the
+# temporary fault before installation so a successful start is possible.
+sudo systemctl stop nginx
+sudo install -d /run/systemd/system/nginx.service.d
+printf '[Service]\nExecStartPre=/bin/false\n' | sudo tee /run/systemd/system/nginx.service.d/qualification-failure.conf >/dev/null
+sudo systemctl daemon-reload
+if sudo systemctl start nginx; then echo 'The failed-service fixture unexpectedly started Nginx' >&2; exit 1; fi
+sudo rm /run/systemd/system/nginx.service.d/qualification-failure.conf
+sudo systemctl daemon-reload
+[[ $(systemctl show -p ActiveState --value nginx.service) == failed ]]
 
 install() { sudo bash "$package/scripts/install-admin.sh" "$@"; }
 admin=127.0.0.1:23000
@@ -70,6 +80,7 @@ initialize "$password"
 install
 check_services
 login "$password"
+echo 'PASS fresh install starts previously failed Nginx'
 
 # The extra links represent a management NIC and an untrusted routed source.
 # The hosted runner's own address, default route and SSH connectivity stay intact.
@@ -106,7 +117,7 @@ login "$password"
 sudo "$ops" management-summary > artifacts/install/management-conflict-summary.txt
 grep -Fx 'Management URL: http://127.0.0.1:23000/' artifacts/install/management-conflict-summary.txt
 grep -F 'Management LAN: unavailable;' artifacts/install/management-conflict-summary.txt
-sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'bind trusted LAN Admin at 172\.31\.200\.1:23000'
+sudo journalctl -u overseas-cache-admin.service --no-pager --grep 'event=management-binding scope=lan reason=port-in-use effective=unavailable'
 sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-listener" and .state=="WARN")'
 sudo systemctl stop rc3-conflicting-admin-port.service
 peer_curl() {
@@ -117,6 +128,21 @@ peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$manageme
 sudo "$ops" management-summary | grep -Fx "Management URL: http://$management:23000/"
 [[ $(peer_curl --interface 172.31.201.2 -o /dev/null -w '%{http_code}' "http://$management:23000/login") == 403 ]]
 login "$password"
+sudo systemctl stop overseas-cache-admin
+sudo systemd-run --unit rc4-conflicting-loopback --quiet /usr/bin/python3 -c \
+    'import socket,time;s=socket.socket();s.bind(("127.0.0.1",23000));s.listen();time.sleep(60)'
+for _ in {1..15}; do
+    if sudo ss -4 -ltnp 'sport = :23000' | grep -F '127.0.0.1:23000' | grep -F python3 >/dev/null; then break; fi
+    sleep 0.2
+done
+sudo ss -4 -ltnp 'sport = :23000' | grep -F '127.0.0.1:23000' | grep -F python3 >/dev/null
+sudo systemctl start overseas-cache-admin
+peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://$management:23000/login" >/dev/null
+sudo "$ops" management-summary | grep -Fx "Management URL: http://$management:23000/"
+sudo "$ops" doctor --json | jq -e 'any(.checks[]; .id=="management-loopback" and .state=="WARN")'
+systemctl is-active --quiet rc4-conflicting-loopback.service
+sudo systemctl stop rc4-conflicting-loopback.service
+curl_local --retry 6 --retry-connrefused --retry-delay 1 "http://$admin/healthz" >/dev/null
 sudo ip addr del 172.31.200.1/24 dev rc3-admin
 sudo ip addr add 172.31.200.3/24 dev rc3-admin
 peer_curl --fail --retry 6 --retry-connrefused --retry-delay 1 "http://172.31.200.3:23000/login" >/dev/null
@@ -230,7 +256,9 @@ echo 'Fresh V2, Go services, no V1 venv, Recovery Gate, and Nginx TLS/cache pass
 install
 check_services
 login "$password"
+sudo systemctl stop nginx
 curl_local -b "$tmp/cookies" "http://$admin/api/v2/config" > "$tmp/config"
+[[ $(systemctl show -p ActiveState --value nginx.service) == inactive ]]
 nonce=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])' < "$tmp/config")
 curl --noproxy '*' --fail-with-body --silent --show-error --max-time 75 -b "$tmp/cookies" -H "Origin: http://$admin" -H "X-CSRF-Token: $nonce" -H 'Content-Type: application/json' \
     --data '{"originHost":"origin-v2.example","cdnHost":"cdn-v2.example","channelId":"fixture","accountId":"render","token":"synthetic-installed-token"}' \
@@ -249,11 +277,15 @@ curl --noproxy '*' --fail-with-body --silent --show-error --max-time 75 -b "$tmp
         exit 1
     }
 python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and r["backup"] and r["config"]["tokenPresent"]; assert "token" not in r["config"]' < "$tmp/saved"
+systemctl is-active --quiet nginx
+sudo journalctl -u overseas-cache-config.service --no-pager --grep 'event=nginx-start result=ok'
 sudo systemctl restart overseas-cache-admin.service ws-fanout.service
 check_services
 login "$password"
 install uninstall
 [[ $(systemctl is-active overseas-cache-admin.service || true) != active ]]
+[[ $(systemctl show -p ActiveState --value nginx.service) == inactive ]]
+sudo systemctl start nginx
 if sudo journalctl -u overseas-cache-config.service --no-pager --grep 'stop-sigterm.*timed out' -q; then
     echo 'The configuration helper did not shut down gracefully' >&2
     exit 1

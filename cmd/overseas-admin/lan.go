@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/management"
@@ -16,10 +17,33 @@ import (
 // Keep the loopback listener ready while leases change. Bind only the address
 // currently assigned on the operator-approved interface and pinned subnet.
 func watchLAN(ctx context.Context, server *http.Server, policy management.Policy, port int) {
+	var observed management.Candidate
+	watchBinding(ctx, server, "lan", policy.Host, port, func() (netip.Addr, string) {
+		candidate, reason := policy.ObserveLAN(observed)
+		if reason == "fixed-lan" {
+			observed = candidate
+		}
+		return candidate.Address, reason
+	})
+}
+
+func watchBinding(ctx context.Context, server *http.Server, scope, configured string, port int, target func() (netip.Addr, string)) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var listener net.Listener
-	var current, loggedFailure netip.Addr
+	var current netip.Addr
+	last := ""
+	announce := func(reason string, effective netip.Addr) {
+		address := "unavailable"
+		if effective.IsValid() {
+			address = effective.String()
+		}
+		message := reason + " effective=" + address
+		if message != last {
+			log.Printf("event=management-binding scope=%s reason=%s configured=%s", scope, message, configured)
+			last = message
+		}
+	}
 	var stopped <-chan struct{}
 	defer func() {
 		if listener != nil {
@@ -27,7 +51,7 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 		}
 	}()
 	for {
-		addr := policy.CurrentLAN()
+		addr, reason := target()
 		if addr != current {
 			if listener != nil {
 				_ = listener.Close()
@@ -37,23 +61,23 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 			if addr.IsValid() {
 				socket, err := net.Listen("tcp4", net.JoinHostPort(addr.String(), strconv.Itoa(port)))
 				if err != nil {
-					if loggedFailure != addr {
-						log.Printf("bind trusted LAN Admin at %s:%d: %v", addr, port, err)
-						loggedFailure = addr
+					reason := "bind-failed"
+					if errors.Is(err, syscall.EADDRINUSE) {
+						reason = "port-in-use"
 					}
+					announce(reason, netip.Addr{})
 				} else {
-					loggedFailure = netip.Addr{}
 					listener, current = socket, addr
 					done := make(chan struct{})
 					stopped = done
-					log.Printf("trusted LAN Admin listening on %s", socket.Addr())
+					announce(reason, addr)
 					go func() {
 						defer close(done)
 						var serveErr error
-						if policy.Certificate == "" {
+						if len(server.TLSConfig.Certificates) == 0 {
 							serveErr = server.Serve(socket)
 						} else {
-							serveErr = server.ServeTLS(socket, policy.Certificate, policy.Key)
+							serveErr = server.ServeTLS(socket, "", "")
 						}
 						if serveErr != nil && !errors.Is(serveErr, net.ErrClosed) && !errors.Is(serveErr, http.ErrServerClosed) {
 							log.Printf("trusted LAN Admin listener stopped: %v", serveErr)
@@ -62,6 +86,9 @@ func watchLAN(ctx context.Context, server *http.Server, policy management.Policy
 					}()
 				}
 			}
+		}
+		if !addr.IsValid() {
+			announce(reason, netip.Addr{})
 		}
 		select {
 		case <-ctx.Done():

@@ -57,3 +57,35 @@ func TestPolicy(t *testing.T) {
 		t.Fatal("implicit LAN plaintext accepted")
 	}
 }
+
+func TestFixedAddressMigration(t *testing.T) {
+	p := Policy{Host: "192.168.47.123", Networks: "192.168.40.0/21", Certificate: "cert", Key: "key"}
+	old := Candidate{"ens3", netip.MustParseAddr(p.Host), netip.MustParsePrefix("192.168.40.0/21")}
+	next := Candidate{"ens3", netip.MustParseAddr("192.168.41.70"), old.Subnet}
+	other := Candidate{"ens4", next.Address.Next(), next.Subnet}
+	cross := Candidate{"ens3", netip.MustParseAddr("192.168.48.70"), netip.MustParsePrefix("192.168.48.0/21")}
+	broad := p
+	broad.Networks = "192.168.0.0/16"
+	for _, test := range []struct {
+		name       string
+		policy     Policy
+		candidates []Candidate
+		seen, want Candidate
+		reason     string
+	}{
+		{"keep explicit", p, []Candidate{old, other}, Candidate{}, old, "fixed-lan"},
+		{"precise ACL after boot", p, []Candidate{next}, Candidate{}, next, "fixed-address-migrated"},
+		{"ambiguous interface", p, []Candidate{next, other}, Candidate{}, Candidate{}, "management-interface-ambiguous"},
+		{"across subnet", broad, []Candidate{cross}, old, Candidate{}, "fixed-address-subnet-unverified"},
+		{"broad ACL alone", broad, []Candidate{next}, Candidate{}, Candidate{}, "fixed-address-subnet-unverified"},
+		{"remember subnet before lease change", broad, []Candidate{next, other}, old, next, "fixed-address-migrated"},
+		{"remember interface before lease change", broad, []Candidate{other}, old, Candidate{}, "fixed-address-subnet-unverified"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, reason := test.policy.ResolveLAN(test.candidates, test.seen)
+			if got != test.want || reason != test.reason {
+				t.Fatalf("got %v %s, want %v %s", got, reason, test.want, test.reason)
+			}
+		})
+	}
+}

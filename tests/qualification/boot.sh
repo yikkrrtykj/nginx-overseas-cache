@@ -58,6 +58,7 @@ if [[ -e /dev/kvm ]]; then
 fi
 echo "QEMU acceleration: $accel"
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
+start_vm() {
 qemu-system-x86_64 -machine q35,accel="$accel" -cpu "$cpu" -smp 2 -m 2304 -display none \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=vars.fd \
@@ -65,6 +66,8 @@ qemu-system-x86_64 -machine q35,accel="$accel" -cpu "$cpu" -smp 2 -m 2304 -displ
     -device virtio-net-pci,netdev=net0 -netdev user,id=net0,hostfwd=tcp:127.0.0.1:24231-:22 \
     -serial file:serial.log -monitor none -qmp "unix:$tmp/qmp,server=on,wait=off" > qemu.log 2>&1 &
 pid=$!
+}
+start_vm
 opts=(-i "$tmp/guest-key" -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=3 -o ServerAliveCountMax=5 -o UserKnownHostsFile="$tmp/known_hosts" -o StrictHostKeyChecking=accept-new)
 guest() { ssh "${opts[@]}" -p 24231 qualification@127.0.0.1 "$@"; }
 previous=
@@ -88,6 +91,27 @@ reboot_guest() {
     wait_boot
     guest 'sudo cloud-init status --wait' || true
 }
+power_cycle_guest() {
+    guest 'sudo systemctl poweroff --no-block' || true
+    for _ in {1..60}; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"
+            start_vm
+            wait_boot
+            return
+        fi
+        sleep 1
+    done
+    printf 'Guest did not power off cleanly\n' >&2
+    return 1
+}
+cut_power_guest() {
+    printf 'Cutting power to disposable QEMU guest pid=%s boot=%s\n' "$pid" "$previous"
+    kill -KILL "$pid"
+    wait "$pid" 2>/dev/null || true
+    start_vm
+    wait_boot
+}
 wait_boot
 guest 'sudo cloud-init status --wait'
 bash "$root/tests/qualification/build-baselines.sh" archive-v1 > v1.tar
@@ -101,6 +125,11 @@ if [[ $release == 22.04 ]]; then
     (cd "$root/rc2-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc2-checksums.txt"
     cp "$root/rc2-dist/nginx-overseas-cache-v2.0.0-rc.2-linux-amd64.tar.gz" rc2.tar.gz
     inputs+=(rc2.tar.gz)
+    (cd "$root/rc3-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc3-checksums.txt"
+    cp "$root/rc3-dist/nginx-overseas-cache-v2.0.0-rc.3-linux-amd64.tar.gz" rc3.tar.gz
+    cp "$root/tests/qualification/rc4-network-guest.sh" rc4-network.sh
+    cp "$root/tests/qualification/rc4-lan-peer.py" rc4-lan-peer.py
+    inputs+=(rc3.tar.gz rc4-network.sh rc4-lan-peer.py)
 fi
 scp "${opts[@]}" -P 24231 "${inputs[@]}" qualification@127.0.0.1:
 run() {
@@ -161,7 +190,31 @@ run check-interrupt after-reset-during-recovery
 run committed-rollback
 reboot_guest
 run check-interrupt after-rollback-reboot
-if [[ $release == 22.04 ]]; then run rc2-upgrade; fi
+if [[ $release == 22.04 ]]; then
+    run rc2-upgrade
+    run rc4-prepare-rc3
+    power_cycle_guest
+    run rc4-reproduce-rc3-and-upgrade
+    run rc4-stage-cold-start
+    power_cycle_guest
+    run rc4-verify-cold-start
+    run rc4-management
+    run rc4-offline-lan
+    run rc4-management-boundaries
+    run rc4-stage-cold-dhcp
+    power_cycle_guest
+    run rc4-verify-cold-dhcp
+    run rc4-config-service-intent
+    run rc4-online-start-recovery
+    run rc4-stage-interrupted-install
+    cut_power_guest
+    run rc4-recover-install-dns
+    run rc4-stage-interrupted-config
+    cut_power_guest
+    run rc4-recover-config-dns
+    run rc4-cleanup
+    run rc4-cleanup rc4-cleanup-repeat
+fi
 run committed-uninstall
 reboot_guest
 run check-interrupt after-uninstall-reboot
