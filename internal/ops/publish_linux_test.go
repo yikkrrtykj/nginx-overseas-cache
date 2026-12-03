@@ -48,3 +48,23 @@ func TestDiagnosticCheckRetainsLastObservationAndRecovers(t *testing.T) {
 		t.Fatalf("new check failure was not recorded: %+v", points[0])
 	}
 }
+
+func TestRunningImageObservationSurvivesSuccessfulLifecyclePolls(t *testing.T) {
+	now := healthTestTime
+	matches, mismatch := true, false
+	previous := Service{Active: "active", ObservedAt: &now, RunningMatchesDisk: &mismatch}
+	for i := 1; i <= 14; i++ {
+		at := now.Add(time.Duration(i) * fastInterval)
+		next := preserveMismatch(Service{Active: "active", ObservedAt: &at}, previous)
+		if !next.ObservedAt.Equal(at) || next.ImageObservedAt == nil || !next.ImageObservedAt.Equal(now) ||
+			!next.ImageRetained || next.RunningMatchesDisk == nil || *next.RunningMatchesDisk {
+			t.Fatalf("poll %d lost or refreshed the original image observation: %+v", i, next)
+		}
+		previous = next
+	}
+	at := now.Add(15 * fastInterval)
+	next := preserveMismatch(Service{Active: "active", ObservedAt: &at, RunningMatchesDisk: &matches}, previous)
+	if next.ImageRetained || !*next.RunningMatchesDisk || !imageObservationTime(next).Equal(at) {
+		t.Fatalf("new image result should use the new observation: %+v", next)
+	}
+}

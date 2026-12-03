@@ -160,6 +160,13 @@ func imageVersion(s Service) string {
 	return "unverified"
 }
 
+func imageObservationTime(s Service) *time.Time {
+	if s.ImageRetained {
+		return s.ImageObservedAt
+	}
+	return s.ObservedAt
+}
+
 func (h *Health) add(code, component, target string, level Severity, evidence Evidence) {
 	h.Alerts = append(h.Alerts, Alert{ID: component + "." + code, Severity: level, Component: component,
 		ReasonCode: code, Evidence: evidence, TargetID: target})
@@ -216,7 +223,8 @@ func AssessHealth(r ConsoleReport, started time.Time, management *ManagementHeal
 		}
 		switch {
 		case known && version == "mismatch":
-			h.add("version-mismatch", s.ID, "service-"+s.ID, Error, e)
+			imageEvidence := healthEvidence(now, imageObservationTime(s), s.ImageRetained || s.SampleFailed, fastWarning, fastError)
+			h.add("version-mismatch", s.ID, "service-"+s.ID, Error, imageEvidence)
 		case known && unavailable:
 			h.add("service-unavailable", s.ID, "service-"+s.ID, Error, e)
 		case core:

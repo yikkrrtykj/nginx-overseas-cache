@@ -213,7 +213,7 @@ function renderDiagnostics(data?: Diagnostics): void {
     deactivating: '停止中', reloading: '重载中',
   };
   const services = element('diag-services', HTMLElement);
-  if (services.contains(document.activeElement)) return;
+  const previousRows = new Map(Array.from(services.children, row => [row.id, row]));
   const rows = (current?.services ?? []).map(item => {
     const health = current?.health?.services.find(candidate => candidate.id === item.id);
     let detail = activeLabels[item.active] ?? diagnosticLabel(item.state);
@@ -223,12 +223,26 @@ function renderDiagnostics(data?: Diagnostics): void {
       health.versionRetained ? '版本为保留证据' : undefined);
     const content = health ? combine(unavailable ? '数据过期' : evidenceLabels[health.evidence.state], detail,
       item.automaticRestarts === undefined ? undefined : '自动重启 ' + item.automaticRestarts) : labelPoint(item, 20000, detail);
+    const id = 'service-' + item.id;
+    const previous = previousRows.get(id);
+    const value = previous?.querySelector('dd');
+    if (previous && value) {
+      if (value.textContent !== content) value.textContent = content;
+      return previous;
+    }
     const row = description(labels[item.id] ?? item.id, content);
-    row.id = 'service-' + item.id;
+    row.id = id;
     row.tabIndex = -1;
     return row;
   });
-  services.replaceChildren(...rows);
+  if (services.children.length !== rows.length || rows.some((row, index) => services.children[index] !== row)) {
+    const active = document.activeElement;
+    const restoreFocus = active instanceof HTMLElement && services.contains(active);
+    services.replaceChildren(...rows);
+    if (restoreFocus) {
+      (services.contains(active) ? active : diagnosis.querySelector('summary'))?.focus({preventScroll: true});
+    }
+  }
 }
 
 const serviceLabels: Record<string, string> = {

@@ -174,6 +174,7 @@ func preserveMismatch(next, previous Service) Service {
 	if next.Active == "active" && next.RunningMatchesDisk == nil &&
 		previous.RunningMatchesDisk != nil && !*previous.RunningMatchesDisk {
 		next.RunningMatchesDisk, next.ExecutableIdentity, next.ImageRetained = previous.RunningMatchesDisk, Fail, true
+		next.ImageObservedAt = imageObservationTime(previous)
 	}
 	return next
 }

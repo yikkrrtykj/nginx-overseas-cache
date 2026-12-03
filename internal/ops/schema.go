@@ -42,6 +42,7 @@ type Service struct {
 	Sub                string     `json:"sub,omitempty"`
 	Completed          bool       `json:"completed,omitempty"`
 	ImageRetained      bool       `json:"imageRetained,omitempty"`
+	ImageObservedAt    *time.Time `json:"imageObservedAt,omitempty"`
 }
 
 type Fanout struct {

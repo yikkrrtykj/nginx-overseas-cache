@@ -217,11 +217,29 @@ async function verifyHealthConsole(page: Page, url: string) {
     await whenText(page, '#maintenance-state', '数据过期 · 上次观测');
     assert.doesNotMatch(await page.locator('#maintenance-state').textContent() ?? '', /APT 正在运行/);
 
+    // Poll while keyboard focus remains on an advanced service row.
+    const fanout = page.locator('#service-fanout');
+    await fanout.focus();
+    current = scenarios[0]!;
+    await page.evaluate(() => document.getElementById('refresh')?.click());
+    await whenText(page, '#health-fanout', '运行中');
+    assert.equal(await fanout.evaluate(el =>
+      document.activeElement === el && el.textContent?.includes('运行版本已验证')), true);
+    current = {name: 'retained-image', patch: {
+      state: 'error', alerts: [{...mismatch, evidence: expired}],
+      services: base.services.map(item => item.id === 'fanout' ? {...item, version: 'mismatch', versionRetained: true} : item),
+    }};
+    await page.evaluate(() => document.getElementById('refresh')?.click());
+    await whenText(page, '#health-fanout', '运行版本不一致');
+    await whenText(page, '#service-fanout', '版本为保留证据');
+    assert.equal(await fanout.evaluate(el => document.activeElement === el), true);
     failedEndpoints = ['diagnostics'];
-    await page.locator('#refresh').click();
+    await page.evaluate(() => document.getElementById('refresh')?.click());
     await whenText(page, '#diag-alerts', '诊断 API 不可用');
     assert.equal(await page.locator('#system-badge').textContent(), '系统异常');
     await whenText(page, '#diag-alerts', '运行版本不一致 · 上次观测');
+    await whenText(page, '#service-fanout', '数据过期');
+    assert.equal(await fanout.evaluate(el => document.activeElement === el), true);
 
     current = {name: 'partial-api', patch: {}, detail: {maintenance}};
     failedEndpoints = [];

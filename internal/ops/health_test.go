@@ -256,3 +256,40 @@ func TestHealthConfirmedFailuresAndFreshness(t *testing.T) {
 		t.Fatalf("whole snapshot expiry should represent shared service/check staleness: %v", got.Alerts)
 	}
 }
+
+func TestRetainedMismatchUsesImageEvidence(t *testing.T) {
+	r := healthFixture()
+	mismatch := false
+	s := &r.Services[1]
+	s.RunningMatchesDisk, s.ImageRetained = &mismatch, true
+	got := AssessHealth(r, time.Time{}, nil)
+	requireAlert(t, got, "fanout.version-mismatch", Error)
+	if got.Services[1].Evidence.State != "current" || !got.Services[1].VersionRetained {
+		t.Fatalf("expected a current lifecycle and retained image result, got %+v", got.Services[1])
+	}
+	for _, alert := range got.Alerts {
+		if alert.ID == "fanout.version-mismatch" && (alert.Evidence.State != "unknown" ||
+			alert.Evidence.ObservedAt != nil || !alert.Evidence.SampleFailed) {
+			t.Fatalf("a legacy retained mismatch must not acquire a fresh timestamp: %+v", alert)
+		}
+	}
+	for _, age := range []time.Duration{time.Second, 61 * time.Second} {
+		seen := r.ServerTime.Add(-age)
+		s.ImageObservedAt = &seen
+		got = AssessHealth(r, time.Time{}, nil)
+		requireAlert(t, got, "fanout.version-mismatch", Error)
+		for _, alert := range got.Alerts {
+			if alert.ID != "fanout.version-mismatch" {
+				continue
+			}
+			want := "retained"
+			if age > fastError {
+				want = "expired"
+			}
+			if alert.Evidence.State != want || !alert.Evidence.SampleFailed ||
+				alert.Evidence.ObservedAt == nil || !alert.Evidence.ObservedAt.Equal(seen) {
+				t.Fatalf("expected image evidence from %s, got %+v", seen, alert)
+			}
+		}
+	}
+}

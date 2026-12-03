@@ -39,8 +39,10 @@ Running images can be `verified`, `mismatch`, `unverified` or
 `not-applicable`. Verification compares file identity across a stable PID
 observation. The sampler may lack access to `/proc/<pid>/exe` across service
 users, and the observation does not constitute a cryptographic measurement.
-A confirmed mismatch survives subsequent unavailable evidence. The data
-plane, ACL, TLS and Recovery Gate use their existing controls.
+A confirmed mismatch survives subsequent unavailable evidence. Its alert
+uses the retained image observation time when available. The service
+lifecycle continues to use its own observation time. The data plane, ACL,
+TLS and Recovery Gate use their existing controls.
 
 Alerts sort by error before warning and then by ID. Erroneous service state,
 active transaction, confirmed snapshot failure or absence, a blocked gate,
