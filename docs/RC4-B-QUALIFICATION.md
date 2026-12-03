@@ -75,3 +75,28 @@ remain the historical comparison.
 
 PRODUCTION HOLD remains in effect through Owner authorization and site
 acceptance. Candidate packages are workflow artifacts.
+
+## B13 and B14
+
+On 2026-12-03 the Owner reported a V1 production outage during a Noble
+unattended upgrade. Nginx failed DNS validation at 06:08:53 UTC, Admin
+failed its dependency, and a manual reboot at approximately 10:00 UTC
+restored service. The guest fixture exercises actual systemd service jobs
+with name resolution disabled temporarily. It has no access to the
+Owner site. B13 records times for controlled DNS restore, first successful
+Nginx response, authenticated Admin, fresh diagnostics and the first new
+upstream and downstream application frames for 64 synthetic WSS clients.
+The fixture runs with no transaction, a pending configuration, and a
+pending installation. Both restart/reexec handling and manual stop
+semantics remain part of the run.
+
+B14 checks merged APT settings with `apt-config dump`, loaded timer
+states, the recognized effective needrestart hook and local reboot
+marker. Lock inspection queries the kernel without acquiring an APT
+lock. A custom hook or environment that prevents reliable interpretation
+is shown as unknown. The supported Ubuntu mode describes the general
+restart policy. Unit exclusions and package maintainer scripts can cause
+different behavior for individual services. Advanced diagnostics samples
+the policy on the slow cadence. The installer never pauses updates or
+changes timer configuration. The test exercises controlled effective
+APT settings and an advisory APT lock in a disposable Noble guest.

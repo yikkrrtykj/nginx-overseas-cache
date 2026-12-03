@@ -131,6 +131,13 @@ if [[ $release == 22.04 ]]; then
     cp "$root/tests/qualification/rc4-lan-peer.py" rc4-lan-peer.py
     inputs+=(rc3.tar.gz rc4-network.sh rc4-lan-peer.py)
 fi
+if [[ $release == 24.04 ]]; then
+    cp "$root/tests/qualification/rc4-restart-guest.sh" rc4-restart.sh
+    cp "$root/tests/qualification/rc4-restart-clients.py" rc4-restart-clients.py
+    cp "$root/tests/qualification/origin.py" rc4-restart-origin.py
+    cp "$root/tests/qualification/rc4-maintenance-guest.sh" rc4-maintenance.sh
+    inputs+=(rc4-restart.sh rc4-restart-clients.py rc4-restart-origin.py rc4-maintenance.sh)
+fi
 scp "${opts[@]}" -P 24231 "${inputs[@]}" qualification@127.0.0.1:
 run() {
     local label=${2:-$1}
@@ -150,6 +157,10 @@ fi
 run provision
 reboot_guest
 run normal-reboot || normal_failed=1
+if [[ $release == 24.04 ]]; then
+    run b13-batch-restart
+    run b14-maintenance
+fi
 run stage-https
 reboot_guest
 run verify-https-reboot

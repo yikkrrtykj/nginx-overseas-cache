@@ -29,6 +29,18 @@ export interface Diagnostics {
     policyPreserved: boolean;
   };
   health?: Health;
+  maintenance?: {
+    observedAt: string;
+    aptDailyTimer: string;
+    aptUpgradeTimer: string;
+    periodicUnattendedUpgrade: string;
+    securityUpdates: string;
+    serviceRestarts: string;
+    automaticReboot: string;
+    activity: string;
+    rebootRequired: string;
+    customRestartPolicy?: boolean;
+  };
 }
 
 export interface Evidence {

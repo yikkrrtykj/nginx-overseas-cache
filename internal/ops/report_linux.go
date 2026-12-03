@@ -35,6 +35,7 @@ func Inspect(ctx context.Context, o Options) Report {
 		Architecture: runtime.GOARCH, Install: "unknown"}
 	r.platform(ctx)
 	r.basics(ctx)
+	r.maintenance(ctx)
 	if o.Installer { return r }
 	r.packageCheck(o.Archive, o.Checksums)
 	r.localState(ctx, o)

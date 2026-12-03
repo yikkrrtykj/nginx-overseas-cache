@@ -267,6 +267,13 @@ const bindingReasons: Record<string, string> = {
   'fixed-address-subnet-unverified': '子网未经授权', 'management-interface-ambiguous': '接口存在歧义',
   'bind-failed': '监听失败', 'port-in-use': '端口被占用', 'listener-stopped': '监听停止',
 };
+const updateLabels: Record<string, string> = {
+  enabled: '自动更新开启', paused: '自动更新暂停', unavailable: '未启用更新组件', unknown: '自动更新策略未知',
+};
+const restartLabels: Record<string, string> = {
+  automatic: '可自动重启服务', interactive: '交互式重启', 'list-only': '仅列出待重启服务',
+  suspended: '自动重启暂停', unavailable: '未配置重启钩子', unknown: '服务重启策略未知',
+};
 const diagnosis = element('advanced-diagnostics', HTMLDetailsElement);
 function diagnose(target: string): void {
   diagnosis.open = true;
@@ -354,6 +361,16 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
   write('recovery-state', recovery ? combine(recovery.current && !unavailable ? undefined : '历史',
     recoveryLabels[recovery.phase] ?? '状态未知', timeLabel(recovery.observedAt)) :
     nginx?.evidence.state === 'current' && !unavailable ? lifecycleLabels[nginx.lifecycle] : '状态未知');
+  const maintenance = current?.maintenance;
+  const maintenanceAge = Date.parse(data?.serverTime ?? '') - Date.parse(maintenance?.observedAt ?? '');
+  write('maintenance-state', maintenance ? combine(
+    unavailable || !Number.isFinite(maintenanceAge) || maintenanceAge > 125000 ? '数据过期' : undefined,
+    updateLabels[maintenance.securityUpdates], restartLabels[maintenance.serviceRestarts],
+    maintenance.customRestartPolicy ? '有自定义重启规则' : undefined,
+    maintenance.automaticReboot === 'true' ? '允许自动重启系统' : undefined,
+    maintenance.activity === 'active' ? 'APT 正在运行' : undefined,
+    maintenance.rebootRequired === 'true' ? '系统待重启' : undefined,
+  ) : '状态未知');
 
   const currentHealth = data?.health;
   const alerts = [...(currentHealth?.alerts ?? h?.alerts ?? [])];

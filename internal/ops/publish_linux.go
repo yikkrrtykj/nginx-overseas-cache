@@ -212,7 +212,12 @@ func smallSnapshot(ctx context.Context) bool {
 	return err == nil
 }
 
-func slowChecks(ctx context.Context, output chan<- []Check) {
+type slowSample struct {
+	checks      []Check
+	maintenance *Maintenance
+}
+
+func slowChecks(ctx context.Context, output chan<- slowSample) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
@@ -223,8 +228,9 @@ func slowChecks(ctx context.Context, output chan<- []Check) {
 		bounded, cancel = context.WithTimeout(ctx, 4*time.Second)
 		report.snapshots(bounded, smallSnapshot(bounded))
 		cancel()
+		maintenance := observeMaintenance(ctx)
 		select {
-		case output <- report.Checks:
+		case output <- slowSample{checks: report.Checks, maintenance: maintenance}:
 		case <-ctx.Done():
 			return
 		}
@@ -247,7 +253,7 @@ func PublishConsole(ctx context.Context) error {
 	}
 	ticker := time.NewTicker(fastInterval)
 	defer ticker.Stop()
-	slow := make(chan []Check, 1)
+	slow := make(chan slowSample, 1)
 	go slowChecks(ctx, slow)
 	report.fast(ctx)
 	for {
@@ -259,8 +265,9 @@ func PublishConsole(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			report.fast(ctx)
-		case checks := <-slow:
-			report.Checks = mergeChecks(report.Checks, checks, time.Now().UTC())
+		case sample := <-slow:
+			report.Checks = mergeChecks(report.Checks, sample.checks, time.Now().UTC())
+			report.Maintenance = sample.maintenance
 		}
 	}
 }

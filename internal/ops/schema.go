@@ -58,23 +58,37 @@ type Fanout struct {
 }
 
 type Report struct {
-	Schema           int       `json:"schemaVersion"`
-	At               time.Time `json:"generatedAt"`
-	Mode             string    `json:"mode"`
-	ProbeVersion     string    `json:"probeVersion"`
-	Architecture     string    `json:"architecture"`
-	OS               string    `json:"os,omitempty"`
-	Install          string    `json:"installation"`
-	InstalledVersion string    `json:"installedVersion,omitempty"`
-	InstalledCommit  string    `json:"installedCommit,omitempty"`
-	InstalledTree    string    `json:"installedTree,omitempty"`
-	NginxVersion     string    `json:"nginxVersion,omitempty"`
-	UptimeSeconds    *uint64   `json:"uptimeSeconds,omitempty"`
-	FreeBytes        *uint64   `json:"freeTargetBytes,omitempty"`
-	Cache            *Volume   `json:"cacheVolume,omitempty"`
-	Checks           []Check   `json:"checks"`
-	Services         []Service `json:"services,omitempty"`
-	Fanout           *Fanout   `json:"fanout,omitempty"`
+	Schema           int          `json:"schemaVersion"`
+	At               time.Time    `json:"generatedAt"`
+	Mode             string       `json:"mode"`
+	ProbeVersion     string       `json:"probeVersion"`
+	Architecture     string       `json:"architecture"`
+	OS               string       `json:"os,omitempty"`
+	Install          string       `json:"installation"`
+	InstalledVersion string       `json:"installedVersion,omitempty"`
+	InstalledCommit  string       `json:"installedCommit,omitempty"`
+	InstalledTree    string       `json:"installedTree,omitempty"`
+	NginxVersion     string       `json:"nginxVersion,omitempty"`
+	UptimeSeconds    *uint64      `json:"uptimeSeconds,omitempty"`
+	FreeBytes        *uint64      `json:"freeTargetBytes,omitempty"`
+	Cache            *Volume      `json:"cacheVolume,omitempty"`
+	Checks           []Check      `json:"checks"`
+	Services         []Service    `json:"services,omitempty"`
+	Fanout           *Fanout      `json:"fanout,omitempty"`
+	Maintenance      *Maintenance `json:"maintenance,omitempty"`
+}
+
+type Maintenance struct {
+	ObservedAt                time.Time `json:"observedAt"`
+	AptDailyTimer             string    `json:"aptDailyTimer"`
+	AptUpgradeTimer           string    `json:"aptUpgradeTimer"`
+	PeriodicUnattendedUpgrade string    `json:"periodicUnattendedUpgrade"`
+	SecurityUpdates           string    `json:"securityUpdates"`
+	ServiceRestarts           string    `json:"serviceRestarts"`
+	AutomaticReboot           string    `json:"automaticReboot"`
+	Activity                  string    `json:"activity"`
+	RebootRequired            string    `json:"rebootRequired"`
+	CustomRestartPolicy       bool      `json:"customRestartPolicy,omitempty"`
 }
 
 type Volume struct {
@@ -103,4 +117,5 @@ type ConsoleReport struct {
 	Recovery           *RecoveryObservation   `json:"recovery,omitempty"`
 	Health             *Health                `json:"health,omitempty"`
 	Management         *ManagementHealthState `json:"management,omitempty"`
+	Maintenance        *Maintenance           `json:"maintenance,omitempty"`
 }

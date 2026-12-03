@@ -584,11 +584,12 @@ if [[ ${QUAL_RC4_B_PERF:-false} == true ]]; then
             sleep 3
         done
     }
+    profile_files=$(sha256sum "$state/admin-password.json" "$config/admin-v2.env" "$config/settings.conf")
     bash "$tmp/rc4a/$baseline/scripts/install-admin.sh"
-    healthy
+    [[ $(sha256sum "$state/admin-password.json" "$config/admin-v2.env" "$config/settings.conf") == "$profile_files" ]]
     profile_console rc4-a "$baseline_sha"
     installer
-    healthy
+    [[ $(sha256sum "$state/admin-password.json" "$config/admin-v2.env" "$config/settings.conf") == "$profile_files" ]]
     profile_console rc4-b "$candidate"
 fi
 

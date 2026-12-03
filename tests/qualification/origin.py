@@ -37,6 +37,7 @@ def http(_ws, request):
 async def upstream(ws):
     token = parse_qs(urlsplit(ws.request.path).query)["token"][0]
     join = json.loads(await ws.recv())
+    joined_at = time.time_ns() // 1000
     assert join["action"] == "join"
     group = (token, join["data"]["channelId"], join["data"]["rendererMode"])
     active[group] = active.get(group, 0) + 1
@@ -52,6 +53,7 @@ async def upstream(ws):
             while True:
                 sequence += 1
                 await ws.send(json.dumps({"fixtureFrame": sequence, "epoch": epoch,
+                                          "upstreamJoinUtcUs": joined_at,
                                           "channel": group[1], "mode": group[2]}))
                 await asyncio.sleep(0.10)
         await ws.wait_closed()

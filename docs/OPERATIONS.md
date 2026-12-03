@@ -95,3 +95,10 @@ The overview shows Nginx, Fanout and Admin alongside current alerts. Use
 or Recovery Service can be normal. A running version marked unverified
 can be checked with `sudo overseas-ops doctor --deep`. The Doctor and local
 journal remain the detailed sources for transaction and recovery procedures.
+
+The advanced maintenance summary is informational. An enabled schedule
+raises a deployment preflight warning. Use
+`sudo overseas-ops doctor --json` for the timer, APT activity and reboot
+details. During a bulk restart, follow Nginx’s actual listener and an
+application request, the authenticated Admin API and a Renderer frame
+through the Fanout relay. See [Event Maintenance](DEPLOYMENT.md#event-maintenance).
