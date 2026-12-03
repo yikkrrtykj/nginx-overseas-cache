@@ -285,10 +285,16 @@ function combine(...parts: (string | undefined)[]): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-function renderAlerts(alerts: HealthAlert[], tone: State): void {
-  const label = (alert: HealthAlert) => combine(serviceLabels[alert.component], reasonLabels[alert.reasonCode] ?? '需要排查');
+function renderAlerts(alerts: HealthAlert[], tone: State, diagnosticsUnavailable: boolean): void {
+  const label = (alert: HealthAlert) => {
+    const historical = alert.component !== 'browser' && alert.component !== 'business' &&
+      !alert.reasonCode.startsWith('sample-') &&
+      (diagnosticsUnavailable || (alert.evidence && alert.evidence.state !== 'current'));
+    return combine(serviceLabels[alert.component], reasonLabels[alert.reasonCode] ?? '需要排查',
+      historical ? '上次观测' : undefined);
+  };
   const list = element('diag-alerts', HTMLElement);
-  const signature = JSON.stringify(alerts.map(alert => [alert.id, alert.severity, alert.targetId]));
+  const signature = JSON.stringify(alerts.map(alert => [alert.id, alert.severity, alert.targetId, label(alert)]));
   if (list.dataset.signature !== signature) {
     const active = document.activeElement;
     const focus = active instanceof HTMLElement && list.contains(active) ? active.dataset.alertId : undefined;
@@ -332,18 +338,22 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
     const code = entry?.lifecycle;
     const failed = code === 'failed' || code === 'stopped' || code === 'unavailable' || entry?.version === 'mismatch';
     let label = entry?.version === 'mismatch' ? versionLabels.mismatch : code ? lifecycleLabels[code] : '状态未知';
-    if (entry) label = combine(stale, label);
+    if (entry) label = combine(stale, label,
+      entry.version === 'mismatch' && entry.versionRetained ? '版本为保留证据' : undefined);
     state(element('health-' + id, HTMLElement), failed ? 'error' : stale ? 'stale' : code === 'running' ? 'healthy' : 'unknown', label);
   }
   const volume = h?.disk;
   const percentage = volume ? volume.pressurePercent.toFixed(1) + '%' : undefined;
+  const volumeStatus = volume && (unavailable ? '数据过期' : evidenceLabels[volume.evidence.state]);
+  const volumeTime = volumeStatus ? timeLabel(volume?.evidence.observedAt) : undefined;
   const meter = element('volume-meter', HTMLProgressElement);
   if (volume && volume.evidence.state === 'current' && !unavailable) meter.value = volume.pressurePercent;
   else meter.removeAttribute('value');
-  write('volume-percent', percentage);
-  write('volume-size', volume ? combine(unavailable ? '数据过期' : evidenceLabels[volume.evidence.state],
-    byteLabel(volume.pressureBytes) + ' / ' + byteLabel(volume.totalBytes), '可用 ' + byteLabel(volume.availableBytes)) : '等待容量样本');
+  write('volume-percent', volumeStatus ? '上次 ' + percentage : percentage);
+  write('volume-size', volume ? combine(volumeStatus, volumeTime, byteLabel(volume.pressureBytes) + ' / ' +
+    byteLabel(volume.totalBytes), '可用 ' + byteLabel(volume.availableBytes)) : '等待容量样本');
   if (volume) write('diag-volume', combine(
+    volumeStatus, volumeStatus ? '上次观测' : undefined, volumeTime,
     '空间压力 ' + percentage,
     volume.usedBytes === undefined ? undefined : '实际已用 ' + byteLabel(volume.usedBytes),
     volume.reservedBytes === undefined ? undefined : '保留空间 ' + byteLabel(volume.reservedBytes),
@@ -363,12 +373,14 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
     nginx?.evidence.state === 'current' && !unavailable ? lifecycleLabels[nginx.lifecycle] : '状态未知');
   const maintenance = current?.maintenance;
   const maintenanceAge = Date.parse(data?.serverTime ?? '') - Date.parse(maintenance?.observedAt ?? '');
+  const maintenanceCurrent = !unavailable && Number.isFinite(maintenanceAge) &&
+    maintenanceAge >= -2000 && maintenanceAge <= 125000;
   write('maintenance-state', maintenance ? combine(
-    unavailable || !Number.isFinite(maintenanceAge) || maintenanceAge > 125000 ? '数据过期' : undefined,
+    maintenanceCurrent ? undefined : combine('数据过期', '上次观测', timeLabel(maintenance.observedAt)),
     updateLabels[maintenance.securityUpdates], restartLabels[maintenance.serviceRestarts],
     maintenance.customRestartPolicy ? '有自定义重启规则' : undefined,
     maintenance.automaticReboot === 'true' ? '允许自动重启系统' : undefined,
-    maintenance.activity === 'active' ? 'APT 正在运行' : undefined,
+    maintenance.activity === 'active' ? maintenanceCurrent ? 'APT 正在运行' : '曾观测到 APT 活动' : undefined,
     maintenance.rebootRequired === 'true' ? '系统待重启' : undefined,
   ) : '状态未知');
 
@@ -393,7 +405,7 @@ function renderHealth(data: Diagnostics | undefined, connection: Status | undefi
     loading: '正在采集', unknown: '状态未知'};
   state(element('system-badge', HTMLElement), tone, heading[tone]);
   write('diag-summary', alerts.length ? alerts.length + ' 项告警' : heading[tone]);
-  renderAlerts(alerts, tone);
+  renderAlerts(alerts, tone, unavailable);
 }
 
 let activePoll: AbortController | undefined;

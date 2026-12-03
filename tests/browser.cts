@@ -95,11 +95,13 @@ async function verifyHealthConsole(page: Page, url: string) {
       detail: {recovery: {phase: 'waiting-dns', current: true, observedAt}}, open: true},
   ];
   let current = scenarios[0]!;
-  let offline = false;
+  let failedEndpoints: string[] = [];
   const pattern = url + '/api/v2/{diagnostics,traffic,status}';
   const handle: Parameters<Page['route']>[1] = route => {
     const endpoint = new URL(route.request().url()).pathname;
-    if (offline) return route.fulfill({status: 503, json: {ok: false}});
+    if (failedEndpoints.some(name => endpoint.endsWith('/' + name))) {
+      return route.fulfill({status: 503, json: {ok: false}});
+    }
     if (endpoint.endsWith('/status')) {
       if (current.business) return route.fallback();
       return route.fulfill({json: {ok: true, status: {available: true, version: 2, state: 'healthy',
@@ -157,10 +159,91 @@ async function verifyHealthConsole(page: Page, url: string) {
         assert.notEqual(await page.locator('#advanced-diagnostics').getAttribute('open'), null);
       }
     }
-    offline = true;
+    await page.setViewportSize({width: 1440, height: 900});
+    const expired: Evidence = {
+      state: 'expired', ageMs: 61000, observedAt: new Date(Date.parse(observedAt) - 61000).toISOString(),
+    };
+    for (const [pressure, evidence, expected, codes] of [
+      [75, sample, '注意', ['disk-pressure']],
+      [75, expired, '系统异常', ['sample-expired', 'disk-pressure']],
+      [50, expired, '系统异常', ['sample-expired']],
+      [90, expired, '系统异常', ['disk-critical', 'sample-expired']],
+      [90, sample, '系统异常', ['disk-critical']],
+      [50, sample, '系统正常', []],
+    ] as const) {
+      const alerts = codes.map(code => ({
+        ...makeAlert('cache', code, 'diag-cache', code === 'disk-pressure' ? 'warning' : 'error'), evidence,
+      }));
+      const totalBytes = 800 * 2 ** 20;
+      const pressureBytes = totalBytes * pressure / 100;
+      current = {name: 'f01', patch: {
+        alerts, state: expected === '系统异常' ? 'error' : expected === '注意' ? 'warning' : 'healthy',
+        disk: {totalBytes, pressureBytes, availableBytes: totalBytes - pressureBytes, pressurePercent: pressure, evidence},
+      }};
+      await page.locator('#refresh').click();
+      await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+      assert.equal(await page.locator('#system-badge').textContent(), expected);
+      assert.equal(await page.locator('#health-alarm').isVisible(), codes.length > 0);
+      assert.deepEqual(await page.locator('#diag-alerts button').evaluateAll(items =>
+        items.map(item => (item as HTMLElement).dataset.alertId)), codes.map(code => 'cache.' + code));
+      assert.equal(await page.locator('#volume-meter').getAttribute('value'), evidence === expired ? null : String(pressure));
+      assert.equal(await page.locator('#volume-percent').textContent(), (evidence === expired ? '上次 ' : '') + pressure.toFixed(1) + '%');
+      assert.equal((await page.locator('#diag-volume').textContent() ?? '').includes('数据过期'), evidence === expired);
+      if (pressure === 75 && evidence === expired) {
+        await whenText(page, '#health-alarm-text', '缓存卷 · 数据过期 · 共 2 项');
+        await page.locator('#show-diagnosis').click();
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'diag-cache');
+        await whenText(page, '#diag-freshness', '采样正常');
+        await whenText(page, '#diag-volume', '数据过期');
+        await whenText(page, '#diag-alerts', '空间压力偏高 · 上次观测');
+        await page.screenshot({path: path.join(artifact, 'rc4-b-f01-expired-pressure-1440x900.png'), fullPage: true});
+      }
+    }
+    const maintenance: NonNullable<Diagnostics['maintenance']> = {
+      observedAt, aptDailyTimer: 'active', aptUpgradeTimer: 'active', periodicUnattendedUpgrade: 'enabled',
+      securityUpdates: 'enabled', serviceRestarts: 'automatic', automaticReboot: 'true',
+      activity: 'active', rebootRequired: 'true',
+    };
+    current = {name: 'retained-errors', patch: {
+      state: 'error', alerts: [{...stopped, evidence: expired}, {...mismatch, evidence: expired}],
+      services: base.services.map(item => item.id === 'nginx' ? {...item, lifecycle: 'failed', evidence: expired} :
+        item.id === 'fanout' ? {...item, version: 'mismatch', versionRetained: true, evidence: expired} : item),
+    }, detail: {maintenance: {...maintenance, observedAt: new Date(Date.parse(observedAt) - 125001).toISOString()}}};
+    await page.locator('#refresh').click();
+    await whenText(page, '#system-badge', '系统异常');
+    await whenText(page, '#diag-alerts', '服务不可用 · 上次观测');
+    await whenText(page, '#health-fanout', '运行版本不一致');
+    await whenText(page, '#health-fanout', '版本为保留证据');
+    await whenText(page, '#maintenance-state', '数据过期 · 上次观测');
+    assert.doesNotMatch(await page.locator('#maintenance-state').textContent() ?? '', /APT 正在运行/);
+
+    failedEndpoints = ['diagnostics'];
+    await page.locator('#refresh').click();
+    await whenText(page, '#diag-alerts', '诊断 API 不可用');
+    assert.equal(await page.locator('#system-badge').textContent(), '系统异常');
+    await whenText(page, '#diag-alerts', '运行版本不一致 · 上次观测');
+
+    current = {name: 'partial-api', patch: {}, detail: {maintenance}};
+    failedEndpoints = [];
+    await page.locator('#refresh').click();
+    await whenText(page, '#system-badge', '系统正常');
+    await whenText(page, '#maintenance-state', 'APT 正在运行');
+    for (const failures of [
+      ['status'], ['traffic'], ['diagnostics'], ['status', 'traffic'], ['status', 'diagnostics'], ['traffic', 'diagnostics'],
+    ]) {
+      failedEndpoints = failures;
+      await page.locator('#refresh').click();
+      await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+      assert.equal(await page.locator('#status-badge').getAttribute('data-tone'), failures.includes('status') ? 'error' : 'healthy');
+      assert.equal(await page.locator('#traffic-state').getAttribute('data-tone'), failures.includes('traffic') ? 'error' : 'empty');
+      assert.equal(await page.locator('#system-badge').textContent(), failures.includes('diagnostics') ? '注意' : '系统正常');
+      assert.equal(await page.locator('#health-alarm').isVisible(), failures.includes('diagnostics'));
+      if (failures.includes('diagnostics')) await whenText(page, '#diag-alerts', '诊断 API 不可用');
+    }
+    failedEndpoints = ['diagnostics', 'traffic', 'status'];
     await page.locator('#refresh').click();
     await whenText(page, '#diag-alerts', '管理 API 不可用');
-    offline = false;
+    failedEndpoints = [];
     current = scenarios[0]!;
     await page.locator('#refresh').click();
     await whenText(page, '#system-badge', '系统正常');

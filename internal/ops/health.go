@@ -211,15 +211,15 @@ func AssessHealth(r ConsoleReport, started time.Time, management *ManagementHeal
 			}
 		}
 		h.Services = append(h.Services, ServiceHealth{s.ID, life, version, s.ImageRetained || s.SampleFailed, e})
+		if core && h.Sample.State != "expired" && (s.ID != "diagnostics" || h.Sample.State == "current") {
+			h.timing(s.ID, "service-"+s.ID, e, initializing)
+		}
 		switch {
 		case known && version == "mismatch":
 			h.add("version-mismatch", s.ID, "service-"+s.ID, Error, e)
 		case known && unavailable:
 			h.add("service-unavailable", s.ID, "service-"+s.ID, Error, e)
 		case core:
-			if h.Sample.State != "expired" && (s.ID != "diagnostics" || h.Sample.State == "current") {
-				h.timing(s.ID, "service-"+s.ID, e, initializing)
-			}
 			if life == "starting" || life == "stopping" || life == "recovering" {
 				h.add("service-transition", s.ID, "service-"+s.ID, Warning, e)
 			}
@@ -262,7 +262,8 @@ func AssessHealth(r ConsoleReport, started time.Time, management *ManagementHeal
 		}
 		if bad {
 			h.add("check-failed", target, "diag-"+target, Error, e)
-		} else if h.Sample.ObservedAt != nil && h.Sample.State != "expired" {
+		}
+		if h.Sample.ObservedAt != nil && h.Sample.State != "expired" {
 			if (target == "recovery-gate" || target == "original-snapshot") && !e.SampleFailed && e.State == "expired" {
 				h.add("sample-aging", target, "diag-"+target, Warning, e)
 			} else {
@@ -292,9 +293,8 @@ func AssessHealth(r ConsoleReport, started time.Time, management *ManagementHeal
 			h.add("disk-critical", "cache", "diag-cache", Error, cacheEvidence)
 		case h.Disk.Percent >= 75:
 			h.add("disk-pressure", "cache", "diag-cache", Warning, cacheEvidence)
-		default:
-			h.timing("cache", "diag-cache", cacheEvidence, initializing)
 		}
+		h.timing("cache", "diag-cache", cacheEvidence, initializing)
 	} else if h.Sample.ObservedAt != nil {
 		h.timing("cache", "diag-cache", Evidence{State: "unknown"}, initializing)
 	}

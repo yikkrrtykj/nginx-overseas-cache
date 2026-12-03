@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -157,5 +158,101 @@ func TestHealthCacheAndLiveManagement(t *testing.T) {
 	m.Listeners[0].State, m.Listeners[0].Reason = "available", "fixed-address-migrated"
 	if result := AssessHealth(r, time.Time{}, m); len(result.Alerts) != 0 {
 		t.Fatal("successful migration alarm remains active", result.Alerts)
+	}
+}
+
+func TestHealthCachePressureAndFreshness(t *testing.T) {
+	const mib = 1 << 20
+	const total = 800 * mib
+	const normal = 201 * mib
+	const pressure = 200 * mib
+	const critical = 80 * mib
+	warnPressure := map[string]Severity{"cache.disk-pressure": Warning}
+	errorTiming := map[string]Severity{"cache.sample-expired": Error}
+	for _, tt := range []struct {
+		name      string
+		available uint64
+		age       time.Duration
+		failed    bool
+		want      Severity
+		evidence  string
+		alerts    map[string]Severity
+	}{
+		{"normal/current", normal, 0, false, Healthy, "current", nil},
+		{"normal/exactly-30s", normal, 30 * time.Second, false, Healthy, "current", nil},
+		{"normal/over-30s", normal, 30*time.Second + time.Millisecond, false, Warning, "aging", map[string]Severity{"cache.sample-aging": Warning}},
+		{"normal/exactly-60s", normal, 60 * time.Second, false, Warning, "aging", map[string]Severity{"cache.sample-aging": Warning}},
+		{"normal/over-60s", normal, 60*time.Second + time.Millisecond, false, Error, "expired", errorTiming},
+		{"75-percent/current", pressure, 30 * time.Second, false, Warning, "current", warnPressure},
+		{"75-percent/exactly-60s", pressure, 60 * time.Second, false, Warning, "aging",
+			map[string]Severity{"cache.disk-pressure": Warning, "cache.sample-aging": Warning}},
+		{"75-percent/over-60s", pressure, 60*time.Second + time.Millisecond, false, Error, "expired",
+			map[string]Severity{"cache.disk-pressure": Warning, "cache.sample-expired": Error}},
+		{"90-percent/over-60s", critical, 61 * time.Second, true, Error, "expired",
+			map[string]Severity{"cache.disk-critical": Error, "cache.sample-expired": Error}},
+		{"retain-on-failure", pressure, 10 * time.Second, true, Warning, "retained",
+			map[string]Severity{"cache.disk-pressure": Warning, "cache.sample-incomplete": Warning}},
+		{"capacity-recovers-first", normal, 61 * time.Second, true, Error, "expired", errorTiming},
+		{"sampling-recovers-first", critical, 0, false, Error, "current", map[string]Severity{"cache.disk-critical": Error}},
+		{"both-recover", normal, 0, false, Healthy, "current", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := healthFixture()
+			r.Cache = &Volume{Total: total, Available: tt.available}
+			observedAt := r.ServerTime.Add(-tt.age)
+			r.CacheAt, r.CacheFailed = &observedAt, tt.failed
+			got := AssessHealth(r, time.Time{}, nil)
+			if got.Sample.State != "current" || got.Disk == nil || got.Disk.Available != tt.available ||
+				got.Disk.Evidence.State != tt.evidence || got.Disk.Evidence.ObservedAt == nil ||
+				!got.Disk.Evidence.ObservedAt.Equal(observedAt) || got.Disk.Evidence.SampleFailed != tt.failed {
+				t.Fatalf("top-level evidence %v, disk %+v", got.Sample.State, got.Disk)
+			}
+			alerts := make(map[string]Severity, len(got.Alerts))
+			for _, alert := range got.Alerts {
+				alerts[alert.ID] = alert.Severity
+				if alert.Evidence.State != tt.evidence || alert.TargetID != "diag-cache" {
+					t.Errorf("alert does not point to cache evidence: %+v", alert)
+				}
+			}
+			if got.State != tt.want || len(alerts) != len(got.Alerts) || !maps.Equal(alerts, tt.alerts) {
+				t.Fatalf("got state %s alerts %v, want state %s alerts %v", got.State, alerts, tt.want, tt.alerts)
+			}
+		})
+	}
+}
+
+func TestHealthConfirmedFailuresAndFreshness(t *testing.T) {
+	r := healthFixture()
+	old := r.ServerTime.Add(-61 * time.Second)
+	mismatch := false
+	r.Services[0].Active, r.Services[0].ObservedAt = "failed", &old
+	r.Services[1].RunningMatchesDisk, r.Services[1].ObservedAt = &mismatch, &old
+	r.Services[1].SampleFailed = true
+	r.Services[5].Result = "exit-code" // Inactive after a failed socket-activated run.
+	r.Checks[1].State, r.Checks[1].ObservedAt = Fail, &old
+
+	got := AssessHealth(r, time.Time{}, nil)
+	if got.State != Error || got.Sample.State != "current" ||
+		got.Services[0].Evidence.State != "expired" || got.Services[5].Lifecycle != "failed" ||
+		got.Services[1].Version != "mismatch" || !got.Services[1].VersionRetained ||
+		got.Checks[1].Result != Fail || got.Checks[1].Evidence.State != "expired" {
+		t.Fatalf("expected fresh envelope and retained faults, got %+v", got)
+	}
+	for _, id := range []string{"nginx.service-unavailable", "fanout.version-mismatch",
+		"config-helper.service-unavailable", "pending-config.check-failed"} {
+		requireAlert(t, got, id, Error)
+	}
+	for _, id := range []string{"nginx.sample-expired", "fanout.sample-expired", "pending-config.sample-expired"} {
+		requireAlert(t, got, id, Error)
+	}
+
+	r.At = old
+	got = AssessHealth(r, time.Time{}, nil)
+	for _, id := range []string{"diagnostics.sample-expired", "nginx.service-unavailable",
+		"fanout.version-mismatch", "pending-config.check-failed"} {
+		requireAlert(t, got, id, Error)
+	}
+	if len(got.Alerts) != 5 {
+		t.Fatalf("whole snapshot expiry should represent shared service/check staleness: %v", got.Alerts)
 	}
 }
