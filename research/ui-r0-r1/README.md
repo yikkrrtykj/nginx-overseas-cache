@@ -22,7 +22,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-脚本以 Chromium 验证两套正式构建，生成截图和 `evidence/browser-report.json`。可用 `UI_CHROME` 指定本机 Chromium 路径。
+脚本以 Chromium 验证两套正式构建，生成截图和 `dist/evidence/browser-report.json`。可用 `UI_CHROME` 指定本机 Chromium 路径。
+
+PR 的 `ui-r0-r1-preview` 构建产物可解压后通过 `python -m http.server 5173 --bind 127.0.0.1` 在本机查看。浏览器路径与上表相同。
 
 - [UI-R0 研究与设计](UI-R0.md)
 - [UI-R1 技术选型与浏览器证据](UI-R1.md)

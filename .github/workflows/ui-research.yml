@@ -1,10 +1,5 @@
 name: UI research browser comparison
 on:
-  push:
-    branches: [design/ui-r0-r1-console]
-    paths:
-      - 'research/ui-r0-r1/**'
-      - '.github/workflows/ui-research.yml'
   pull_request:
     paths:
       - 'research/ui-r0-r1/**'
@@ -22,18 +17,15 @@ jobs:
         working-directory: research/ui-r0-r1
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Resolve pinned packages and install
-        run: |
-          if [[ ! -f package-lock.json ]]; then
-            npm install --package-lock-only --ignore-scripts
-            echo 'UI_LOCK_BEGIN'
-            cat package-lock.json
-            echo 'UI_LOCK_END'
-          fi
-          npm ci
+          cache: npm
+          cache-dependency-path: research/ui-r0-r1/package-lock.json
+      - name: Install pinned packages
+        run: npm ci
       - name: Build prototypes
         run: npm run build
       - name: Install browser and CJK fonts
@@ -42,22 +34,18 @@ jobs:
           sudo apt-get install -y fonts-noto-cjk
           npx playwright install --with-deps chromium
       - name: Compare both prototypes in Chromium
-        env:
-          UI_REVIEW_JPEGS: '1'
         run: npm run test:browser
-      - name: Collect review images
-        run: |
-          for image in evidence/*-overview-1440.jpg evidence/*-overview-390.jpg; do
-            echo "UI_IMAGE_BEGIN $(basename "$image")"
-            base64 -w 3000 "$image"
-            echo "UI_IMAGE_END $(basename "$image")"
-          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: ui-r0-r1-browser
-          path: |
-            research/ui-r0-r1/evidence/
-            research/ui-r0-r1/package-lock.json
+          path: research/ui-r0-r1/dist/evidence/
           retention-days: 30
-
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ui-r0-r1-preview
+          path: |
+            research/ui-r0-r1/dist/assets/
+            research/ui-r0-r1/dist/native/
+            research/ui-r0-r1/dist/react/
+          retention-days: 30

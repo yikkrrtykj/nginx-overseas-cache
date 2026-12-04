@@ -10,7 +10,7 @@ const server = process.env.UI_PREVIEW_URL ? null : spawn(process.execPath, [
   "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "4398", "--strictPort",
 ], { stdio: "inherit", windowsHide: true });
 let browser;
-const output = process.env.UI_EVIDENCE_DIR ?? "evidence";
+const output = process.env.UI_EVIDENCE_DIR ?? "dist/evidence";
 const report = { browser: "", platform: process.platform, results: {} };
 const layouts = [[1920,1080], [1440,900], [1280,720], [390,844]];
 
@@ -56,9 +56,6 @@ try {
     async function shot(name) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.screenshot({ path: output + "/" + stack + "-" + name + ".png", animations: "disabled" });
-      if (process.env.UI_REVIEW_JPEGS && ["overview-1440", "overview-390"].includes(name)) {
-        await page.screenshot({ path: output + "/" + stack + "-" + name + ".jpg", quality: 76, animations: "disabled" });
-      }
     }
     for (const [width, height] of layouts) {
       await page.setViewportSize({ width, height });
