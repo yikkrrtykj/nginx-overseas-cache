@@ -37,7 +37,70 @@ setup_v1() {
     local_login http://127.0.0.1:23000
 }
 
+a05_check() {
+    local scenario=$1 state=$2 runtime=/opt/overseas-cache-v2
+    local before channel body service
+    mkdir -p "$config"
+    [[ ! -e $runtime/build.json && ! -e $config/settings.conf ]]
+    "$package/bin/overseas-admin" --init-password-file "$config/admin-password.json" < "$password_file"
+    if [[ $scenario == upgrade ]]; then
+        mkdir -p historical-rc3
+        tar --strip-components=1 -xzf rc3.tar.gz -C historical-rc3
+        bash historical-rc3/scripts/install-admin.sh
+        jq -e '.version == "v2.0.0-rc.3" and .commit == "e5c71103dbb794b441708ff48958b2758aeaa140" and .tree == "b664a7ffd20013e6360744038cd6ca1135963d96"' "$runtime/build.json"
+        local_login http://127.0.0.1:23000
+        sed -i 's/pgs26_p/qualification-a05/; s/REPLACE_WITH_REAL_TOKEN/fixture-a05-data-token/' "$config/settings.conf"
+        systemctl reload nginx
+        # systemctl reload returns before new workers finish replacing old ones.
+        for _ in {1..10}; do
+            if channel=$(target_channel) && [[ $channel == qualification-a05 ]]; then break; fi
+            sleep 1
+        done
+        if [[ $channel != qualification-a05 ]]; then
+            printf 'rc.3 did not serve the committed fixture channel (observed %s)\n' "$channel" >&2
+            return 1
+        fi
+        before=$(sha256sum "$config/settings.conf" "$config/admin-v2.env" "$config/admin-password.json")
+    fi
+    systemctl stop nginx
+    if [[ $state == failed ]]; then
+        install -d /run/systemd/system/nginx.service.d
+        local fault=/run/systemd/system/nginx.service.d/qualification-a05-failure.conf
+        printf '[Service]\nExecStartPre=/bin/false\n' > "$fault"
+        systemctl daemon-reload
+        if systemctl start nginx; then
+            echo 'Qualification fault did not fail Nginx' >&2
+            return 1
+        fi
+        rm -- "$fault"
+        systemctl daemon-reload
+    fi
+    [[ $(systemctl show -p ActiveState --value nginx.service) == "$state" ]]
+    printf 'A05 before install: scenario=%s nginx=%s\n' "$scenario" "$state"
+    product_install
+    cmp "$package/build.json" "$runtime/build.json"
+    for service in nginx ws-fanout overseas-cache-admin overseas-cache-config.socket; do
+        systemctl is-active "$service"
+    done
+    local_login http://127.0.0.1:23000
+    local_curl http://127.0.0.1:23334/healthz >/dev/null
+    body=$(local_curl http://127.0.0.1:23333/render)
+    [[ $body == fixture-response-* ]]
+    [[ ! -e $history/pending-install && ! -e $config/backups/pending && ! -e $config/backups/pending-start ]]
+    flock -n "$config/.config.lock" true
+    if [[ $scenario == upgrade ]]; then
+        channel=$(target_channel)
+        [[ $channel == qualification-a05 ]]
+        [[ $before == "$(sha256sum "$config/settings.conf" "$config/admin-v2.env" "$config/admin-password.json")" ]]
+    fi
+    printf 'PASS A05 %s from %s: active Nginx, authenticated management, live proxy and clear transaction state\n' "$scenario" "$state"
+}
+
 case "$1" in
+a05-fresh-inactive|a05-fresh-failed|a05-upgrade-inactive|a05-upgrade-failed)
+    scenario=${action#a05-}
+    a05_check "${scenario%-*}" "${scenario##*-}"
+    ;;
 rc4-*)
     bash ./rc4-network.sh "$1"
     ;;

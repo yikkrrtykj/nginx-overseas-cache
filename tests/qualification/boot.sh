@@ -3,6 +3,9 @@ set -Eeuo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 release=$1
 case $release in 22.04|24.04|26.04) ;; *) exit 2 ;; esac
+scenario=${2:-}
+state=${3:-}
+case "$scenario:$state" in :|fresh:inactive|fresh:failed|upgrade:inactive|upgrade:failed) ;; *) exit 2 ;; esac
 root=$PWD
 ev=$root/artifacts/boot
 mkdir -p "$ev"
@@ -20,7 +23,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'printf "Boot lab failed at line %s\n" "$LINENO"' ERR
 ( cd dist; sha256sum -c SHA256SUMS ) | tee "$ev/checksums.txt"
-( cd legacy-dist; sha256sum --check --strict SHA256SUMS ) | tee "$ev/legacy-checksums.txt"
+if [[ -z $scenario ]]; then
+    ( cd legacy-dist; sha256sum --check --strict SHA256SUMS ) | tee "$ev/legacy-checksums.txt"
+fi
 cd "$tmp"
 image=ubuntu-$release-server-cloudimg-amd64.img
 case "$release" in 22.04) series=jammy;; 24.04) series=noble;; 26.04) series=resolute;; esac
@@ -116,20 +121,26 @@ wait_boot
 guest 'sudo cloud-init status --wait'
 bash "$root/tests/qualification/build-baselines.sh" archive-v1 > v1.tar
 cp "$root"/dist/nginx-overseas-cache-*-linux-amd64.tar.gz v2.tar.gz
-legacy=nginx-overseas-cache-8eaeb2aa8d8b-linux-amd64
-tar -xOzf "$root/legacy-dist/$legacy.tar.gz" "$legacy/bin/config-helper" > legacy-config-helper
 cp "$root/tests/qualification/boot-guest.sh" guest.sh
 cp "$root/tests/origin_fixture.py" origin.py
-inputs=(v1.tar v2.tar.gz legacy-config-helper guest.sh origin.py)
-if [[ $release == 22.04 ]]; then
+inputs=(v1.tar v2.tar.gz guest.sh origin.py)
+if [[ -z $scenario ]]; then
+    legacy=nginx-overseas-cache-8eaeb2aa8d8b-linux-amd64
+    tar -xOzf "$root/legacy-dist/$legacy.tar.gz" "$legacy/bin/config-helper" > legacy-config-helper
+    inputs+=(legacy-config-helper)
+fi
+if [[ $scenario == upgrade || ( -z $scenario && $release == 22.04 ) ]]; then
+    (cd "$root/rc3-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc3-checksums.txt"
+    cp "$root/rc3-dist/nginx-overseas-cache-v2.0.0-rc.3-linux-amd64.tar.gz" rc3.tar.gz
+    inputs+=(rc3.tar.gz)
+fi
+if [[ -z $scenario && $release == 22.04 ]]; then
     (cd "$root/rc2-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc2-checksums.txt"
     cp "$root/rc2-dist/nginx-overseas-cache-v2.0.0-rc.2-linux-amd64.tar.gz" rc2.tar.gz
     inputs+=(rc2.tar.gz)
-    (cd "$root/rc3-dist"; sha256sum --check --strict SHA256SUMS) | tee "$ev/rc3-checksums.txt"
-    cp "$root/rc3-dist/nginx-overseas-cache-v2.0.0-rc.3-linux-amd64.tar.gz" rc3.tar.gz
     cp "$root/tests/qualification/rc4-network-guest.sh" rc4-network.sh
     cp "$root/tests/qualification/rc4-lan-peer.py" rc4-lan-peer.py
-    inputs+=(rc3.tar.gz rc4-network.sh rc4-lan-peer.py)
+    inputs+=(rc4-network.sh rc4-lan-peer.py)
 fi
 scp "${opts[@]}" -P 24231 "${inputs[@]}" qualification@127.0.0.1:
 run() {
@@ -140,6 +151,11 @@ run() {
 }
 run prepare
 run origin
+if [[ -n $scenario ]]; then
+    if [[ $release == 22.04 ]]; then run jammy-preparation; fi
+    run "a05-$scenario-$state"
+    exit 0
+fi
 if [[ $release == 22.04 ]]; then
     run jammy-preparation
     run fresh-lan

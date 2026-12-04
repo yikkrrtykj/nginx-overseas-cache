@@ -1,0 +1,81 @@
+name: RC4 A05 candidate startup qualification
+on:
+  pull_request:
+    branches: ['codex/rc4-a-startup-recovery']
+    paths:
+      - '.github/workflows/rc4-a05-qualification.yml'
+      - 'tests/qualification/boot.sh'
+      - 'tests/qualification/boot-guest.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  startup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PRODUCT_SHA: dca34e4aeb1c4467f46552363dc693fddfba2768
+      PRODUCT_TREE: 05eee4ca6f1b0ab54f405ce82a868136fb069039
+      CANDIDATE_RUN: '47188038098'
+      CANDIDATE_ID: '15766308189'
+      CANDIDATE_DIGEST: 9dba021f63746f0c80b2ea0263993587adefb1cf849221eedd10770346983d36
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '24.04', '26.04']
+        scenario: [fresh, upgrade]
+        state: [inactive, failed]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download and verify the immutable rc.4 ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          artifact_api="repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ID"
+          gh api "$artifact_api" | jq -e --arg run "$CANDIDATE_RUN" --arg sha "$PRODUCT_SHA" --arg digest "sha256:$CANDIDATE_DIGEST" \
+            '(.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha and .digest == $digest and .expired == false'
+          zip="$RUNNER_TEMP/final-rc4.zip"
+          gh api "$artifact_api/zip" > "$zip"
+          printf '%s  %s\n' "$CANDIDATE_DIGEST" "$zip" | sha256sum --check --strict
+          unzip -q "$zip" -d dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: matrix.scenario == 'upgrade'
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46948833471'
+          artifact-ids: '15641478998'
+          path: rc3-dist
+      - name: Record harness and verify the fixed rc.4 product
+        shell: bash
+        run: |
+          bash -n tests/qualification/boot.sh
+          bash -n tests/qualification/boot-guest.sh
+          name=nginx-overseas-cache-v2.0.0-rc.4-linux-amd64
+          printf '%s  %s\n' 07c37c9661378e71cd6e4fe3191cf75084ac22afeeb29885c219ae7f6f03363d "dist/$name.tar.gz" | sha256sum --check --strict
+          mkdir -p artifacts/boot
+          {
+            printf 'harness=%s\nharness_tree=%s\nproduct=%s\nproduct_tree=%s\nartifact=%s\nartifact_sha256=%s\n' \
+              "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$PRODUCT_SHA" "$PRODUCT_TREE" "$CANDIDATE_ID" "$CANDIDATE_DIGEST"
+            (cd dist; sha256sum --check --strict SHA256SUMS; cat SHA256SUMS)
+          } | tee artifacts/boot/provenance.txt
+          tar -xOzf "dist/$name.tar.gz" "$name/build.json" | tee artifacts/boot/candidate.json
+          jq -e --arg sha "$PRODUCT_SHA" --arg tree "$PRODUCT_TREE" \
+            '.version == "v2.0.0-rc.4" and .commit == $sha and .tree == $tree and .architecture == "amd64"' artifacts/boot/candidate.json
+      - name: Prepare hosted QEMU runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring
+      - name: Verify startup on a disposable guest
+        run: bash tests/qualification/boot.sh '${{ matrix.release }}' '${{ matrix.scenario }}' '${{ matrix.state }}'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: a05-${{ matrix.release }}-${{ matrix.scenario }}-${{ matrix.state }}
+          path: artifacts/boot/
+          if-no-files-found: error
