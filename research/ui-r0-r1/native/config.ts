@@ -23,13 +23,17 @@ export function resetConfiguration() {
 function header(title: string, right = "") {
   return '<header class="panel-head"><h2>' + title + '</h2>' + right + '</header>';
 }
-function field(label: string, name: string, value: string, type = "text", extra = "") {
-  return '<label class="field-label">' + label + '<input class="field" autocomplete="off" name="' + name + '" type="' + type
-    + '" value="' + escape(value) + '" ' + extra + '></label>';
+function field(label: string, name: string, value: string, settings: {
+  type?: "text" | "password"; required?: boolean; maxLength: number; placeholder?: string;
+}) {
+  return '<label class="field-label">' + label + '<input class="field" autocomplete="off" name="' + name
+    + '" type="' + (settings.type ?? "text") + '" value="' + escape(value) + '" maxlength="' + settings.maxLength + '"'
+    + (settings.required ? " required" : "") + (settings.placeholder ? ' placeholder="' + escape(settings.placeholder) + '"' : "")
+    + '></label>';
 }
 export function configuration() {
   const output = model.message ? escape(model.message) : "";
-  const config = fields.map(([key,label]) => field(label,key,model.draft[key],"text",'required maxlength="' + (key.endsWith("Host") ? "253" : "128") + '"'));
+  const config = fields.map(([key,label]) => field(label,key,model.draft[key],{required:true,maxLength:key.endsWith("Host") ? 253 : 128}));
   const readonly = model.pending ? " disabled" : "";
   const history = model.backups.length ? '<ul class="history">' + model.backups.map(item =>
     '<li><div><strong>' + escape(item.id) + '</strong><small>' + escape(item.action + " · " + item.config.originHost)
@@ -44,12 +48,12 @@ export function configuration() {
     + readonly + '>核对变更</button>' + button("丢弃草稿","discard","outline",readonly) + '</div>'
     + '<p id="configuration-feedback" class="feedback" role="status" data-tone="' + (model.failure ? "bad" : "good") + '">' + output + '</p></form></section>'
     + '<section class="panel">' + header("配置历史与回滚") + history
-    + '<form id="rollback-form" class="fields form-space">' + field("备份标识","backup","","text",'required maxlength="120" placeholder="admin-demo-01"')
+    + '<form id="rollback-form" class="fields form-space">' + field("备份标识","backup","",{required:true,maxLength:120,placeholder:"admin-demo-01"})
     + '<div class="actions"><button class="button" type="submit"' + readonly + '>核对回滚</button></div></form></section></div>'
     + '<div class="stack"><section class="panel">' + header("网页识别")
     + '<form id="discover-form" class="fields"><p class="muted">示例网页 https://demo.example/preview · 资源 https://demo.example/assets/view.js</p>'
-    + field("原始网页地址","source",model.source,"password","required maxlength=4096")
-    + field("F12 资源地址（可选）","resource",model.resource,"password","maxlength=4096")
+    + field("原始网页地址","source",model.source,{type:"password",required:true,maxLength:4096})
+    + field("F12 资源地址（可选）","resource",model.resource,{type:"password",maxLength:4096})
     + '<div class="actions"><button class="button" type="submit"' + readonly + '>模拟识别</button></div>'
     + '<p id="discovery-feedback" class="feedback" role="status" data-tone="' + (model.discovered ? "good" : "bad") + '">' + escape(model.discovery) + '</p>'
     + (model.discovered ? '<div class="tile" id="candidate"><h3>' + candidate.cdnHost + '</h3><small>可用候选 · 频道 preview</small>'
