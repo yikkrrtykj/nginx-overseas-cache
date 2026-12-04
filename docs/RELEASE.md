@@ -1,5 +1,17 @@
 # V2.0.0 release preparation
 
+## rc.4 candidate
+
+RC4-A adds safe startup, network retry and transactional recovery. RC4-B adds health aggregation, advanced evidence, a compact console and read-only maintenance policy detection. The exact candidate comes from product commit `dca34e4aeb1c4467f46552363dc693fddfba2768`, Tree `05eee4ca6f1b0ab54f405ce82a868136fb069039`. The archive commit is `d90309de3142b41c00276691f5d2d18d2cee0cc0`. This guide was updated separately after candidate qualification.
+
+- [Permanent candidate ZIP](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/release.zip)
+- [Archive, SHA256 and evidence index](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/ARCHIVE.md)
+- [Main CI and native packages](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47188038098)
+- [Independent A05 12/12](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47289980142)
+- [Historical rc.3 and rollback reference](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d1ce5efda2e064494cfe6e22c6128c4ed28a3689/archives/v2.0.0-rc.3)
+
+Owner VM and site acceptance are pending. PRODUCTION HOLD. The controlled restart test covers systemd and synthetic WSS recovery. The real APT package-upgrade trigger chain awaits separate qualification.
+
 ## rc.3 changes
 
 - Separates diagnostics from Config Helper and uses server-clock freshness.
@@ -29,16 +41,18 @@ and the [site acceptance checklist](PREPRODUCTION-SITE-CHECKLIST.md).
 ## Prepare assets
 
 The Linux release preparation workflow builds and validates a pair of artifacts
-on a pull request, using `v2.0.0-rc.3` as the default package version in the
-rc.3 branch. For a manual run select the approved source ref and pass the
+on a pull request. The RC4-B qualification branch explicitly selected
+`v2.0.0-rc.4`. For a manual run select the approved source ref and pass the
 expected full Tree SHA and
 `v2.0.0-rc.N` or `v2.0.0`. The workflow has read-only GitHub contents permissions
 and publishes run Artifacts.
 
 ```bash
-sha=$(git rev-parse HEAD)
-tree=$(git rev-parse 'HEAD^{tree}')
-gh workflow run release-preparation.yml --ref <approved-ref> -f version=v2.0.0 -f tree="$tree"
+source_ref=${APPROVED_SOURCE_REF:?Set the approved branch or tag}
+version=${APPROVED_VERSION:?Set the approved release version}
+sha=$(git rev-parse "$source_ref^{commit}")
+tree=$(git rev-parse "$sha^{tree}")
+gh workflow run release-preparation.yml --ref "$source_ref" -f "version=$version" -f "tree=$tree"
 git log -1 --format='%H %T' "$sha"
 ```
 

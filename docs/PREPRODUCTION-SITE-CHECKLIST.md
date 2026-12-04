@@ -2,13 +2,9 @@
 
 ## Current candidate selection
 
-The values in the historical section below identify the PR #8 qualification only.
-The approved rc.2 artifact must include the V2-only package manifest. Confirm all
-four Go command versions with `--version`. Preserve site V1 assets and the
-protected snapshot for any migration with a V1 rollback path.
-For V2.0.0 site work, take the exact Artifact ID, Artifact digest, commit, tree,
-architecture and tarball SHA256 from the approved [release preparation](RELEASE.md)
-run. The field operator must record the actual maintenance window, target OS and
+Use the approved [rc.4 engineering candidate archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4) for Owner acceptance. Product commit `dca34e4aeb1c4467f46552363dc693fddfba2768`, Tree `05eee4ca6f1b0ab54f405ce82a868136fb069039`, Artifact `15766308189`. Verify the ZIP and architecture tarball using the pinned values in the archive. The values in the historical section identify the PR #8 qualification. Preserve site V1 assets and the protected snapshot for any migration with a V1 rollback path.
+
+The field operator must record the actual maintenance window, target OS and
 architecture, available protected backup, baseline service state, allowed
 management VLAN/ACL, rejected network, TLS name and trust root, and rollback
 threshold before change. Run the [Preflight and Doctor](OPERATIONS.md) commands
