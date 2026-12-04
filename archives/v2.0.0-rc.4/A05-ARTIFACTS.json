@@ -1,0 +1,242 @@
+[
+  {
+    "id": 15819812689,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTgxMjY4OQ==",
+    "name": "a05-24.04-upgrade-inactive",
+    "size_in_bytes": 10433,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819812689",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819812689/zip",
+    "expired": false,
+    "digest": "sha256:ac92f5182a3e734b38f58ac518dde2eed5b8b8a4a66639e1ce70425708279078",
+    "created_at": "2026-12-04T07:37:55Z",
+    "updated_at": "2026-12-04T07:37:55Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819683798,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTY4Mzc5OA==",
+    "name": "a05-24.04-fresh-failed",
+    "size_in_bytes": 10270,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819683798",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819683798/zip",
+    "expired": false,
+    "digest": "sha256:6537a6755a0244a3ab9c222aedd67453a554a1d37212f23bafdae7dee8a59bba",
+    "created_at": "2026-12-04T07:33:55Z",
+    "updated_at": "2026-12-04T07:33:55Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819499240,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTQ5OTI0MA==",
+    "name": "a05-26.04-upgrade-failed",
+    "size_in_bytes": 9950,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819499240",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819499240/zip",
+    "expired": false,
+    "digest": "sha256:3c3a948fe56378f3ac25a8f703d42d19fbf64ad1b1a18aa06290f7c98a3cef63",
+    "created_at": "2026-12-04T07:33:52Z",
+    "updated_at": "2026-12-04T07:33:52Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819371842,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTM3MTg0Mg==",
+    "name": "a05-24.04-fresh-inactive",
+    "size_in_bytes": 10128,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819371842",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819371842/zip",
+    "expired": false,
+    "digest": "sha256:a477f80b8d7bd705c7590a4cbca059b3cd3a0120f165eb3a015501b46c44631f",
+    "created_at": "2026-12-04T07:33:35Z",
+    "updated_at": "2026-12-04T07:33:35Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819344334,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTM0NDMzNA==",
+    "name": "a05-22.04-fresh-inactive",
+    "size_in_bytes": 14253,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819344334",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819344334/zip",
+    "expired": false,
+    "digest": "sha256:25cddf238fbca17fd94d6e612491a22c2156bf9e1cf74a2f12145de8df13f181",
+    "created_at": "2026-12-04T07:33:34Z",
+    "updated_at": "2026-12-04T07:33:34Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819327311,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTMyNzMxMQ==",
+    "name": "a05-22.04-upgrade-failed",
+    "size_in_bytes": 14796,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819327311",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819327311/zip",
+    "expired": false,
+    "digest": "sha256:228292d61004386c5cc57d8f343c28bffd78b65242ab9959e149ba1ea4cf4545",
+    "created_at": "2026-12-04T07:33:38Z",
+    "updated_at": "2026-12-04T07:33:38Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819327231,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTMyNzIzMQ==",
+    "name": "a05-26.04-upgrade-inactive",
+    "size_in_bytes": 9776,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819327231",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819327231/zip",
+    "expired": false,
+    "digest": "sha256:29ec864c28e3f97b248f0afeecbf2aa1dfab3d14d93ee1d33ec3426c21d53996",
+    "created_at": "2026-12-04T07:33:13Z",
+    "updated_at": "2026-12-04T07:33:13Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819267360,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTI2NzM2MA==",
+    "name": "a05-26.04-fresh-inactive",
+    "size_in_bytes": 9487,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819267360",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819267360/zip",
+    "expired": false,
+    "digest": "sha256:10c9bb24a8d5811abaa35d2b4ef432afec125f7251fc31fa9de9b43a0c26df37",
+    "created_at": "2026-12-04T07:33:47Z",
+    "updated_at": "2026-12-04T07:33:47Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819207631,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTIwNzYzMQ==",
+    "name": "a05-22.04-fresh-failed",
+    "size_in_bytes": 14394,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819207631",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819207631/zip",
+    "expired": false,
+    "digest": "sha256:d3e2c7e928f1b9f82fa6980d465abed7c100f41eaed72bf84e70a03fbae48741",
+    "created_at": "2026-12-04T07:33:40Z",
+    "updated_at": "2026-12-04T07:33:40Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15819177101,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxOTE3NzEwMQ==",
+    "name": "a05-26.04-fresh-failed",
+    "size_in_bytes": 9636,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819177101",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15819177101/zip",
+    "expired": false,
+    "digest": "sha256:db2bbcfb0668228baea23c2c48072a8ee3117766f4654b6eb386dd7b285b81f7",
+    "created_at": "2026-12-04T07:33:59Z",
+    "updated_at": "2026-12-04T07:33:59Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15818828049,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxODgyODA0OQ==",
+    "name": "a05-24.04-upgrade-failed",
+    "size_in_bytes": 10586,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15818828049",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15818828049/zip",
+    "expired": false,
+    "digest": "sha256:3c6fa6cdc7ffca0b8e64c219a04447155f459d096b19d5f458a914b5e2ea64f5",
+    "created_at": "2026-12-04T07:34:04Z",
+    "updated_at": "2026-12-04T07:34:04Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  },
+  {
+    "id": 15818543249,
+    "node_id": "MDg6QXJ0aWZhY3QxNTgxODU0MzI0OQ==",
+    "name": "a05-22.04-upgrade-inactive",
+    "size_in_bytes": 14652,
+    "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15818543249",
+    "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/15818543249/zip",
+    "expired": false,
+    "digest": "sha256:0ea9828c47e53a4ca46341c078da6b6fbb1d4fb62a1ac633d44e1390a1f351b1",
+    "created_at": "2026-12-04T07:34:24Z",
+    "updated_at": "2026-12-04T07:34:24Z",
+    "expires_at": "2027-03-04T07:32:06Z",
+    "workflow_run": {
+      "id": 47289980142,
+      "repository_id": 1332081523,
+      "head_repository_id": 1332081523,
+      "head_branch": "codex/rc4-a05-candidate-qualification",
+      "head_sha": "d1ca8fd2d24f6a22942324964c4380a661a312ac"
+    }
+  }
+]
