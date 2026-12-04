@@ -1,0 +1,54 @@
+name: UI research browser comparison
+on:
+  push:
+    branches: [design/ui-r0-r1-console]
+    paths:
+      - 'research/ui-r0-r1/**'
+      - '.github/workflows/ui-research.yml'
+  pull_request:
+    paths:
+      - 'research/ui-r0-r1/**'
+      - '.github/workflows/ui-research.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: research/ui-r0-r1
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Resolve pinned packages and install
+        run: |
+          if [[ ! -f package-lock.json ]]; then
+            npm install --package-lock-only --ignore-scripts
+            echo 'UI_LOCK_BEGIN'
+            cat package-lock.json
+            echo 'UI_LOCK_END'
+          fi
+          npm ci
+      - name: Build prototypes
+        run: npm run build
+      - name: Install browser and CJK fonts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y fonts-noto-cjk
+          npx playwright install --with-deps chromium
+      - name: Compare both prototypes in Chromium
+        run: npm run test:browser
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ui-r0-r1-browser
+          path: |
+            research/ui-r0-r1/evidence/
+            research/ui-r0-r1/package-lock.json
+          retention-days: 30
+
