@@ -1,305 +1,357 @@
-import "../shared/theme.css";
-import {
-  bars, cacheCounts, candidate, configFields, connectionStatus, demoPage, differences, filterGroups,
-  fixture, format, groupMetrics, initialConfig, navigation, periods, pressure, qualityMetrics, route, scenarios, services,
-  validDomain, type Config, type Group, type Scenario, type Status,
-} from "../shared/demo.js";
-import { icons } from "../shared/icons.js";
+import "./neutral.css";
+import { presets, sample, clock, number, duration, type Preset } from "./telemetry.js";
+import { alerts, badge, button, connections, dataList, diagnostics, escape, icon, jump, metrics, quality,
+  statusStrip, systemOverview, traffic } from "./views.js";
+import { configAction, configInput, configSubmit, configuration, dirty, resetConfiguration } from "./config.js";
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
-let scenario: Scenario = "warning";
-let sample = 0;
+const labels = { overview:"运行总览", connections:"共享连接", traffic:"缓存与流量", health:"系统诊断", configuration:"上游配置" };
+type Page = keyof typeof labels;
+type Theme = "dark" | "light" | "system";
+type Nav = "side" | "top" | "compact";
+type Modal = { title: string; description: string; body: string; opener: HTMLElement; confirm?:()=>void; sheet?: boolean };
+const themes = {dark:"深色", light:"浅色", system:"跟随系统"};
+const navigation = {side:"A · 侧边栏 5 页",top:"B · 顶部 5 页",compact:"C · 顶部 3 页"};
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const pref = "overseas-cache-ui-review.";
+function readPreference(key: string) {
+  try { return localStorage.getItem(pref + key); } catch { return null; }
+}
+function savePreference(key: string, value: string) {
+  try { localStorage.setItem(pref + key,value); } catch { /* preview remains usable without storage */ }
+}
+const savedTheme = readPreference("theme");
+const savedNav = readPreference("navigation");
+let theme: Theme = savedTheme === "light" || savedTheme === "system" ? savedTheme : "dark";
+let navigationMode: Nav = savedNav === "side" || savedNav === "compact" ? savedNav : "top";
+let signedIn = false;
+let rotated = false;
 let query = "";
-let health = "all";
-let applied = { ...initialConfig };
-let draft = { ...applied };
-let backup: Config | null = null;
-let source = "";
-let discovered = false;
-let configurationFeedback = "";
-let discoveryFeedback = "";
-let invalid = false;
+let filter = "all";
+let preset: Preset = "business";
+let tick = 0;
+let snapshot = sample(preset,tick);
+let currentPage: Page | undefined;
+let inputAnchor: string | undefined;
+const pageCopy: Record<Page,string> = {
+  overview:"从当前业务异常开始，核对连接、流量和本机状态。",
+  connections:"按频道查看海外连接与应用握手。",
+  traffic:"按访问日志采样窗查看缓存和上游请求。",
+  health:"核对本机服务、管理入口、恢复与证据时效。",
+  configuration:"演练网页识别、配置差异与回滚。",
+};
+function applyTheme() {
+  document.documentElement.dataset.theme = theme === "system" ? systemTheme.matches ? "dark" : "light" : theme;
+}
+applyTheme();
+systemTheme.addEventListener("change",applyTheme);
 
-function escape(value: string | number) {
-  return String(value).replace(/[&<>"']/g, character => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[character]!);
+function options<T extends string>(choices: Record<T,string>, selected: T) {
+  return Object.entries(choices).map(([value,label]) => '<option value="' + value + '"' + (value===selected ? " selected" : "")
+    + '>' + escape(String(label)) + '</option>').join("");
 }
-function icon(name: string) {
-  return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">' + (icons[name] ?? "") + "</svg>";
-}
-function badge(status: Status) {
-  return '<span class="badge" data-tone="' + status.tone + '">' + escape(status.label) + "</span>";
-}
-function link(title: string, target: string, style = "ghost") {
-  return '<a class="button button-' + style + '" href="#' + target + '">' + title + icon("arrow") + "</a>";
-}
-function control(title: string, action: string, style = "outline") {
-  return '<button class="button button-' + style + '" type="button" data-action="' + action + '">' + title + "</button>";
-}
-function heading(title: string, body = "", action = "") {
-  return '<header class="card-head"><div><h2>' + title + "</h2>" + (body ? "<p>" + body + "</p>" : "")
-    + '</div><div class="section-actions">' + action + "</div></header>";
-}
-function incident() {
-  const alert = fixture(scenario).incident;
-  if (!alert) return "";
-  const target = alert.target + (alert.anchor ? "/" + alert.anchor : "");
-  return '<div class="notice" role="status" data-tone="' + alert.tone + '"><div class="notice-main">' + icon("alert")
-    + '<div><div class="notice-title"><span>' + alert.title + "</span>"
-    + badge({ label: alert.category, tone: alert.tone }) + "</div><p>" + alert.body
-    + "</p></div></div>" + link(alert.target === "connections" ? "查看连接" : "查看详情", target, "outline") + "</div>";
-}
-function metrics() {
-  return '<section aria-label="连接指标" class="metrics">' + groupMetrics(fixture(scenario)).map(metric =>
-    '<article class="card metric"><div class="metric-header"><span>' + metric.label + '</span><span class="metric-icon">'
-    + icon(metric.icon) + "</span></div><strong>" + metric.value + "</strong><p>" + metric.note + "</p></article>").join("") + "</section>";
-}
-function rows() {
-  const data = fixture(scenario);
-  const groups = filterGroups(data.groups, query, health);
-  if (!groups.length) {
-    const message = data.groups.length ? "没有匹配的共享组" : data.connections.label;
-    return '<tr><td class="empty" colspan="6">' + message + "</td></tr>";
+function href(page: string, anchor?: string) {
+  if (navigationMode === "compact" && (page === "connections" || page === "traffic")) {
+    return "#overview/" + (anchor ?? (page === "connections" ? "connections-panel" : "traffic-panel"));
   }
-  return groups.map(group => '<tr><td><button type="button" class="table-link" id="group-' + group.id + '" data-action="group" data-id="'
-    + group.id + '">' + group.channel + "</button><small>" + group.origin + '</small></td><td class="optional">'
-    + group.mode + "</td><td>" + badge(connectionStatus(group)) + '</td><td class="num">' + group.ack + " / "
-    + group.clients + '</td><td class="num optional">' + group.queue + '</td><td class="num optional">'
-    + group.reconnects + "</td></tr>").join("");
+  return "#" + page + (anchor ? "/" + anchor : "");
 }
-function groupCount() {
-  const groups = fixture(scenario).groups;
-  return groups.length ? "显示 " + filterGroups(groups, query, health).length + " / " + groups.length + " 组" : "Fanout 快照";
-}
-function connections(full: boolean) {
-  const filters = '<div class="filters"><label class="search">' + icon("search")
-    + '<span class="sr-only">搜索共享组</span><input id="search" class="field" type="search" placeholder="搜索频道、来源或模式" value="' + escape(query) + '"></label>'
-    + '<label><span class="sr-only">筛选上游状态</span><select id="health-filter" class="select">'
-    + [["all","所有上游状态"],["ready","握手就绪"],["reconnecting","正在重连"]].map(([value,label]) =>
-      '<option value="' + value + '"' + (health === value ? " selected" : "") + ">" + label + "</option>").join("")
-    + "</select></label></div>";
-  return '<section class="card ' + (full ? "" : "page-compact") + '">'
-    + heading("共享连接", "按来源、频道与模式查看 WebSocket 共享组", badge(fixture(scenario).connections))
-    + (full ? filters : "") + '<div class="table-wrap" role="region" aria-label="共享连接表格" tabindex="0"><table>'
-    + '<thead><tr><th scope="col">频道 / 来源</th><th scope="col" class="optional">模式</th><th scope="col">上游状态</th>'
-    + '<th scope="col" class="num">已握手 / 客户端</th><th scope="col" class="num optional">队列</th>'
-    + '<th scope="col" class="num optional">重连</th></tr></thead><tbody id="groups">' + rows() + "</tbody></table></div>"
-    + '<div class="table-foot"><span id="group-count" aria-live="polite">' + groupCount() + "</span>"
-    + (full ? "<span>连接数来源于 Fanout</span>" : link("查看共享连接", "connections")) + "</div></section>";
-}
-function chart() {
-  return '<div class="chart" role="group" aria-label="上游请求趋势"><div class="chart-label"><strong>上游请求趋势</strong><span>5 分钟 / 格</span></div>'
-    + '<div class="bars">' + bars.map((count, index) => '<div class="bar" role="img" aria-label="' + periods[index] + "，" + count
-      + ' 次请求"><span aria-hidden="true">' + count + '</span><div class="bar-fill" style="--height:' + (count / 260 * 100) + '%"></div></div>').join("")
-    + '</div><div class="periods" aria-hidden="true">' + periods.map(time => "<span>" + time + "</span>").join("") + "</div></div>";
-}
-function pairs(values: ReadonlyArray<readonly [string, string | number]>) {
-  return '<dl class="kv">' + values.map(([label, value]) =>
-    "<div><dt>" + escape(label) + "</dt><dd>" + escape(value) + "</dd></div>").join("") + "</dl>";
-}
-function traffic(full: boolean) {
-  const data = fixture(scenario);
-  const summary = [["样本请求","5,240"],["缓存命中率","87.0%"],["响应量","1.8 GiB"],["上游请求","1,015"]];
-  return '<section class="card">' + heading("缓存与流量", "Nginx 访问日志样本", data.traffic ? '<span class="window">12:10–12:40 UTC</span>' : "")
-    + (data.traffic ? '<div class="mini-metrics">' + summary.map(([label,value]) =>
-      '<div class="mini-metric"><span>' + label + "</span><strong>" + value + "</strong></div>").join("") + "</div>"
-      + chart() + (full ? pairs(cacheCounts.map(([label,count]) => [label, format(count)])) : "")
-      : '<p class="empty">暂无可用流量样本</p>') + "</section>";
-}
-function quality() {
-  return '<section class="card quality">' + heading("连接质量", "本次 Fanout 启动以来累计")
-    + '<div class="mini-metrics">' + qualityMetrics(fixture(scenario)).map(([label,value]) =>
-      '<div class="mini-metric"><span>' + label + '</span><strong>' + value + '</strong></div>').join("") + '</div></section>';
-}
-function diagnostics(full: boolean) {
-  const data = fixture(scenario);
-  return '<section class="card health-card focus-target" id="service-health" tabindex="-1">'
-    + heading("本机服务", "进程和缓存卷状态", full ? badge(data.health) : link("打开诊断", "health"))
-    + '<div class="service-list">' + services(scenario).map(service => '<div class="service"><div class="service-name">'
-      + icon("server") + "<strong>" + service.name + "</strong><small>" + service.detail + "</small></div>"
-      + badge(service.status) + "</div>").join("") + "</div>"
-    + '<div class="disk"><div class="disk-title"><span>缓存卷空间压力</span><strong>' + (data.disk ? pressure + "%" : "—") + "</strong></div>"
-    + (data.disk ? '<progress max="100" value="' + pressure + '" aria-label="缓存卷空间压力"></progress>' : "") + "</div></section>"
-    + (full ? '<section class="card focus-target" id="evidence" tabindex="-1">' + heading("采样与恢复证据")
-      + pairs([["采样状态",data.freshness],["最后样本",data.time === "—" ? "—" : data.time + " UTC"],["恢复阶段",data.phase],
-        ["Recovery Gate",scenario === "recovering" ? "待验证" : data.freshness === "样本有效" ? "已通过" : "未知"],
-        ["安装版本","v2.0.0-rc.4 · 演示"],["可用缓存卷空间",data.disk ? "38 GiB" : "—"]]) + "</section>" : "");
-}
-function configuration() {
-  const fields = configFields.map(([name,label]) => '<label class="field-label">' + label
-    + '<input class="field" name="' + name + '" required maxlength="' + (name === "origin" || name === "cdn" ? "253" : "128")
-    + '" spellcheck="false" autocomplete="off" value="' + escape(draft[name]) + '"></label>');
-  return '<div class="forms"><section class="card">' + heading("Renderer 参数", "变更仅作用于本页的演示数据。")
-    + '<form id="configuration-form">' + fields.slice(0, 2).join("") + '<div class="field-grid">' + fields.slice(2).join("")
-    + '</div><div class="field-label">Token<small>演示值已遮蔽</small></div>'
-    + '<div class="form-actions"><button type="submit" class="button button-primary">核对变更</button>'
-    + '<button type="button" class="button button-outline" data-action="rollback"' + (backup ? "" : " disabled") + ">模拟回滚</button></div>"
-    + '<p class="feedback" role="status" data-tone="' + (invalid ? "bad" : "ok") + '">' + escape(configurationFeedback) + "</p></form></section>"
-    + '<section class="card">' + heading("网页识别", "示例地址 https://demo.example/preview。")
-    + '<form id="discover-form"><label class="field-label">原始网页地址<input class="field" name="source" type="url" value="' + escape(source)
-    + '" required placeholder="https://demo.example/preview"></label><div class="form-actions"><button type="submit" class="button button-outline">模拟识别</button></div>'
-    + '<p class="feedback" role="status" data-tone="' + (discovered ? "ok" : "bad") + '">' + escape(discoveryFeedback) + "</p>"
-    + (discovered ? '<div class="candidate"><strong>' + candidate.origin + '</strong><span>频道 ' + candidate.channel + "</span>"
-      + control("填入候选配置", "candidate") + "</div>" : "") + "</form></section></div>";
-}
-function focusDestination() {
-  const anchor = location.hash.split("/")[1];
-  const destination = (anchor && document.getElementById(anchor)) || document.getElementById("page-title");
-  destination?.focus();
-  if (anchor) destination?.scrollIntoView({ block: "nearest" });
-}
-function render() {
-  const page = route();
-  const current = navigation.find(item => item.id === page)!;
-  const data = fixture(scenario);
-  const menu = navigation.map(item => '<a class="side-link" href="#' + item.id + '"'
-    + (page === item.id ? ' aria-current="page"' : "") + ">" + icon(item.icon) + "<span>" + item.title + "</span></a>").join("");
-  const options = scenarios.map(([value,label]) => '<option value="' + value + '"' + (scenario === value ? " selected" : "") + ">" + label + "</option>").join("");
-  const content = page === "overview" ? incident() + metrics() + '<div class="work-grid"><div class="stack">' + connections(false) + quality()
-    + '</div><div class="stack">' + traffic(false) + diagnostics(false) + "</div></div>"
-    : page === "connections" ? connections(true) : page === "traffic" ? '<div class="detail-grid">' + traffic(true) + "</div>"
-    : page === "health" ? '<div class="detail-grid">' + diagnostics(true) + "</div>" : configuration();
-  root.innerHTML = '<a class="skip" href="#page-title" data-action="skip">跳到主内容</a><div class="frame"><aside class="sidebar">'
-    + '<a class="brand" href="#overview"><span class="brand-mark">' + icon("logo") + '</span><span><span class="brand-title">Overseas Cache</span>'
-    + '<span class="brand-note">Renderer 运维控制台</span></span></a><p class="nav-label">运维工作台</p>'
-    + '<nav class="side-nav" aria-label="主导航">' + menu + '</nav><div class="sidebar-foot">' + icon("layers")
-    + '<div><strong>设计原型 · 演示数据</strong><small>Native TypeScript</small></div></div></aside>'
-    + '<div class="workspace"><header class="topbar"><div class="crumb"><span>运维工作台</span>' + icon("chevron") + "<strong>" + current.title + "</strong></div>"
-    + '<div class="toolbar"><label for="scenario">演示场景</label><select id="scenario" class="select" aria-label="演示场景">' + options
-    + "</select>" + control(icon("refresh") + "刷新", "refresh") + '</div></header><main class="content"><div class="page-head"><div>'
-    + '<h1 id="page-title" tabindex="-1">' + current.title + "</h1><p>" + current.copy + '</p></div><div class="top-state" role="status">'
-    + badge(data.health) + '<span class="meta">' + data.freshness + (data.time === "—" ? "" : " · " + data.time + " UTC")
-    + '</span></div></div>' + content + '<footer class="bottom"><span>演示数据 · v2.0.0-rc.4</span><span id="sample-status" aria-live="polite">'
-    + (sample ? "已刷新演示样本 · " + sample : "") + "</span></footer></main></div></div>";
-}
-function show(title: string, description: string, body: string, opener: HTMLElement, type: "sheet" | "modal", confirm?: () => void) {
-  const dialog = document.createElement("dialog");
-  dialog.className = type;
-  dialog.setAttribute("aria-labelledby", "dialog-title");
-  dialog.setAttribute("aria-describedby", "dialog-description");
-  dialog.innerHTML = '<div class="modal-head"><div><h2 id="dialog-title">' + escape(title) + '</h2><p id="dialog-description">'
-    + escape(description) + '</p></div><button class="button button-outline" type="button" aria-label="关闭对话框" data-dismiss>'
-    + icon("close") + "</button></div>" + body + '<div class="form-actions"><button class="button button-outline" type="button" data-dismiss autofocus>'
-    + (confirm ? "取消" : "关闭") + "</button>"
-    + (confirm ? '<button class="button button-primary" type="button" data-confirm>确认模拟</button>' : "") + "</div>";
-  dialog.querySelectorAll("[data-dismiss]").forEach(button => button.addEventListener("click", () => dialog.close()));
-  dialog.querySelector("[data-confirm]")?.addEventListener("click", () => { dialog.close("confirm"); });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    if (dialog.returnValue === "confirm" && confirm) {
-      confirm();
-      document.querySelector<HTMLElement>("#configuration-form button[type=submit]")?.focus();
-    } else { opener.focus(); }
-  }, { once: true });
-  document.body.append(dialog);
-  dialog.showModal();
-  dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
-}
-function inspect(group: Group, opener: HTMLElement) {
-  show("连接详情", group.channel + " · " + group.origin,
-    pairs([["上游状态",connectionStatus(group).label],["渲染模式",group.mode],["已握手 / 客户端",group.ack + " / " + group.clients],
-      ["队列消息",group.queue],["重连累计",group.reconnects],["上游代数",group.generation],["当前连接时长",group.connectedFor]]),
-    opener,"sheet");
-}
-function confirmConfig(next: Config, opener: HTMLElement, rollback: boolean) {
-  const changes = differences(applied, next);
-  if (!changes.length) {
-    configurationFeedback = "当前没有待应用的变更。";
-    invalid = false;
-    render();
-    document.querySelector<HTMLElement>("#configuration-form button[type=submit]")?.focus();
-    return;
+function currentRoute() {
+  const [route, anchor] = location.hash.slice(1).split("/");
+  let page = (Object.hasOwn(labels,route) ? route : "overview") as Page;
+  let target = anchor;
+  if (navigationMode === "compact" && (page==="connections" || page==="traffic")) {
+    target ??= page==="connections" ? "connections-panel" : "traffic-panel";
+    page = "overview";
   }
-  show(rollback ? "核对模拟回滚" : "核对配置变更", "确认后更新本页演示数据。", pairs(changes.map(([key,label]) =>
-    [label, applied[key] + " → " + next[key]])), opener, "modal", () => {
-    const previous = applied;
-    applied = { ...next };
-    draft = { ...next };
-    backup = previous;
-    invalid = false;
-    configurationFeedback = rollback ? "已恢复演示配置。" : "已应用演示配置。";
-    render();
+  return { page, target };
+}
+function navigationLinks() {
+  const page = currentRoute().page;
+  const routes = Object.entries(labels).filter(([key])=>navigationMode!=="compact" || (key!=="connections" && key!=="traffic"));
+  return routes.map(([key,label])=>'<a href="'+href(key)+'" data-nav-page="'+key+'"'+(key===page?' aria-current="page"':'')+'>'+label+'</a>').join("");
+}
+function userMenu() {
+  return '<details class="preferences" id="preferences"><summary class="button">演示账户 ' + icon("settings") + '</summary>'
+    + '<div class="popover"><label>主题<select id="theme" aria-label="主题" class="select">' + options(themes,theme) + '</select></label>'
+    + '<label>导航布局<select id="navigation" aria-label="导航布局" class="select">' + options(navigation,navigationMode) + '</select></label>'
+    + button("修改密码","password") + button("退出登录","logout") + '</div></details>';
+}
+function toolbar() {
+  const values = Object.fromEntries(Object.entries(presets).map(([key,value])=>[key,value[0]])) as Record<Preset,string>;
+  return '<div class="toolbar"><div class="toolbar-group"><label><span>演示场景 </span><select id="preset" aria-label="演示场景" class="select">'
+    + options(values,preset) + '</select></label>' + button(icon("refresh")+"立即刷新","refresh")
+    + '<span id="refresh-feedback" class="sr-only" aria-live="polite"></span></div>'
+    + '<div class="status-strip" data-live="status" aria-label="样本状态">' + statusStrip(snapshot) + '</div></div>';
+}
+function login() {
+  currentPage = undefined;
+  root.innerHTML = '<main class="login-shell"><section class="panel login-card"><div class="brand">' + icon("logo")
+    + 'Overseas Cache</div><h1 id="login-heading" tabindex="-1">登录运维控制台</h1><p class="muted">使用演示账号预览控制台。</p>'
+    + '<form id="login-form" class="fields"><label class="field-label">演示用户名<input class="field" name="username" required autocomplete="off" placeholder="operator"></label>'
+    + '<label class="field-label">演示密码<input class="field" name="password" type="password" required autocomplete="off"></label>'
+    + '<div class="actions"><button class="button primary" type="submit">登录</button>' + button("填入演示账号","demo-login") + '</div>'
+    + '<p id="login-feedback" class="feedback" role="status"></p></form></section></main>';
+}
+function shell() {
+  root.innerHTML = '<a class="skip" href="#page-title" data-action="skip">跳到主内容</a><div class="shell" data-nav="' + navigationMode + '">'
+    + '<header class="masthead"><a class="brand" href="#overview">' + icon("logo") + 'Overseas Cache</a>'
+    + '<nav class="nav" aria-label="主导航">' + navigationLinks() + '</nav><div class="mast-actions">' + userMenu() + '</div></header>'
+    + '<div class="workspace"><main class="content">' + toolbar() + '<div id="page"></div><footer>UI-R1 设计预览 · 合成样本</footer></main></div></div>';
+  paintPage(false);
+}
+function box(name: string) { return '<div data-live="' + name + '"></div>'; }
+function filters() {
+  return '<div class="filters"><label><span class="sr-only">搜索共享组</span><input type="search" id="query" class="field" value="'
+    + escape(query) + '" placeholder="搜索频道、来源或模式"></label><label><span class="sr-only">筛选上游状态</span><select id="filter" class="select">'
+    + options({all:"所有上游状态",ready:"握手就绪",pending:"未完成握手"},filter) + '</select></label></div>';
+}
+function pageLayout(page: Page) {
+  if (page === "overview") return '<div class="overview">' + box("alerts") + box("metrics") + '<div class="overview-grid"><div class="stack">'
+    + (navigationMode === "compact" ? filters() : "") + box("connections") + box("quality") + '</div><div class="stack">'
+    + box("system") + box("traffic") + '</div></div></div>';
+  if (page === "connections") return filters() + box("connections");
+  if (page === "traffic") return box("traffic");
+  if (page === "health") return '<div class="diagnostic-content" data-live="diagnostics"></div>';
+  return configuration();
+}
+function focusDestination(target?: string) {
+  const destination = target ? document.getElementById(target) : null;
+  (destination ?? document.getElementById("page-title"))?.focus({preventScroll:true});
+  if (destination) destination.scrollIntoView({block:"nearest"});
+}
+function paintPage(focus: boolean) {
+  const { page, target } = currentRoute();
+  const previous = currentPage;
+  const container = document.querySelector<HTMLElement>("#page");
+  if (!container) return;
+  if (previous !== page && page !== "connections" && page !== "overview") { query = ""; filter = "all"; }
+  if (previous !== page && page === "configuration") inputAnchor = undefined;
+  currentPage = page;
+  container.innerHTML = '<header class="page-head"><h1 id="page-title" tabindex="-1">' + labels[page] + '</h1><p>' + pageCopy[page] + '</p>'
+    + (navigationMode==="compact" && page==="overview" ? '<div class="quick-nav">' + jump("定位共享连接",href("connections"))
+      + jump("查看流量",href("traffic")) + '</div>' : '') + '</header>' + pageLayout(page);
+  document.querySelectorAll<HTMLElement>("[data-nav-page]").forEach(link=>{
+    if (link.dataset.navPage===page) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
   });
+  repaintSamples();
+  if (focus || target) focusDestination(target);
 }
-function updateRows() {
-  document.querySelector("#groups")!.innerHTML = rows();
-  document.querySelector("#group-count")!.textContent = groupCount();
-}
-root.addEventListener("input", event => {
-  const input = event.target;
-  if (!(input instanceof HTMLInputElement)) return;
-  if (input.id === "search") { query = input.value; updateRows(); }
-  if (configFields.some(([field]) => field === input.name)) draft[input.name as keyof Config] = input.value;
-  if (input.name === "source") source = input.value;
-});
-root.addEventListener("change", event => {
-  const choice = event.target;
-  if (!(choice instanceof HTMLSelectElement)) return;
-  if (choice.id === "scenario") {
-    scenario = choice.value as Scenario;
-    query = "";
-    health = "all";
-    render();
-    document.querySelector<HTMLElement>("#scenario")?.focus();
-  }
-  if (choice.id === "health-filter") { health = choice.value; updateRows(); }
-});
-root.addEventListener("click", event => {
-  if (!(event.target instanceof Element)) return;
-  const control = event.target.closest<HTMLElement>("[data-action]");
-  if (!control) return;
-  switch (control.dataset.action) {
-    case "skip": event.preventDefault(); document.getElementById("page-title")?.focus(); break;
-    case "refresh":
-      document.querySelector("#sample-status")!.textContent = "已刷新演示样本 · " + ++sample;
-      break;
-    case "group": {
-      const group = fixture(scenario).groups.find(item => item.id === control.dataset.id);
-      if (group) inspect(group, control);
-      break;
+function key(node: Node) { return node instanceof HTMLElement ? node.dataset.key || node.id : ""; }
+function compatible(a: Node, b: Node) { return a.nodeType === b.nodeType && a.nodeName === b.nodeName; }
+function morph(parent: ParentNode, target: ParentNode) {
+  let cursor = parent.firstChild;
+  for (const next of Array.from(target.childNodes)) {
+    const nextKey = key(next);
+    let prior = cursor;
+    if (nextKey && (!prior || key(prior)!==nextKey)) {
+      prior = Array.from(parent.childNodes).find(node=>key(node)===nextKey && compatible(node,next)) ?? null;
     }
-    case "candidate":
-      draft = { ...candidate };
-      invalid = false;
-      configurationFeedback = "候选已填入，等待核对。";
-      render();
-      document.querySelector<HTMLElement>("[name=origin]")?.focus();
-      break;
-    case "rollback":
-      if (backup) confirmConfig(backup, control, true);
-      break;
+    if (!prior || !compatible(prior,next) || (!nextKey && key(prior))) {
+      parent.insertBefore(next.cloneNode(true),cursor);
+      continue;
+    }
+    if (prior !== cursor) parent.insertBefore(prior,cursor);
+    if (prior instanceof Element && next instanceof Element) {
+      for (const attribute of Array.from(prior.attributes)) if (!next.hasAttribute(attribute.name)) prior.removeAttribute(attribute.name);
+      for (const {name,value} of Array.from(next.attributes)) if (prior.getAttribute(name)!==value) prior.setAttribute(name,value);
+      morph(prior,next);
+    } else if (prior.nodeValue!==next.nodeValue) { prior.nodeValue=next.nodeValue; }
+    cursor=prior.nextSibling;
   }
-});
-root.addEventListener("submit", event => {
-  if (!(event.target instanceof HTMLFormElement)) return;
-  event.preventDefault();
-  const opener = (event as SubmitEvent).submitter as HTMLElement;
-  if (event.target.id === "discover-form") {
-    discovered = demoPage(source);
-    discoveryFeedback = discovered ? "找到一个演示候选。" : "请输入 https://demo.example/preview。";
-    render();
-    document.querySelector<HTMLElement>("[name=source]")?.focus();
+  while (cursor) {
+    const old = cursor;
+    cursor = cursor.nextSibling;
+    old.parentNode?.removeChild(old);
   }
-  if (event.target.id === "configuration-form") {
-    const next = { origin: draft.origin.trim(), cdn: draft.cdn.trim(), channel: draft.channel.trim(), account: draft.account.trim() };
-    if (!validDomain(next.origin) || !validDomain(next.cdn) || !next.channel || !next.account) {
-      invalid = true;
-      configurationFeedback = "填写有效的主站、CDN 域名、频道和账户。";
-      render();
-      document.querySelector<HTMLElement>("[name=origin]")?.focus();
+}
+const fragments = new WeakMap<Element,string>();
+function patch(name: string, markup: string) {
+  const element=document.querySelector('[data-live="'+name+'"]');
+  if (!element || fragments.get(element)===markup) return;
+  const before = document.activeElement;
+  const inside = before instanceof HTMLElement && element.contains(before);
+  const template=document.createElement("template");
+  template.innerHTML=markup;
+  morph(element,template.content);
+  if (inside && before instanceof HTMLElement && before.isConnected && document.activeElement!==before) before.focus({preventScroll:true});
+  if (inside && !before?.isConnected) {
+    const fallback = element.querySelector<HTMLElement>(".panel[tabindex]") ?? document.getElementById("page-title");
+    fallback?.focus({preventScroll:true});
+  }
+  fragments.set(element,markup);
+}
+function repaintSamples() {
+  patch("status",statusStrip(snapshot));
+  if (currentPage==="overview") {
+    patch("alerts",alerts(snapshot,href,true));
+    patch("metrics",metrics(snapshot));
+    patch("connections",connections(snapshot,query,filter,navigationMode==="compact",href));
+    patch("quality",quality(snapshot));
+    patch("system",systemOverview(snapshot,href));
+    patch("traffic",traffic(snapshot,navigationMode==="compact",href));
+  } else if (currentPage==="connections") patch("connections",connections(snapshot,query,filter,true,href));
+  else if (currentPage==="traffic") patch("traffic",traffic(snapshot,true,href));
+  else if (currentPage==="health") patch("diagnostics",diagnostics(snapshot,href));
+}
+function refresh() {
+  const x = scrollX, y = scrollY;
+  snapshot = sample(preset,++tick);
+  repaintSamples();
+  if (scrollY!==y || scrollX!==x) window.scrollTo({left:x,top:y,behavior:"instant"});
+}
+window.setInterval(()=>{ if (signedIn && document.visibilityState!=="hidden") refresh(); },4000);
+
+function dialog(opts: Modal) {
+  const el = document.createElement("dialog");
+  if (opts.sheet) el.className="sheet";
+  el.setAttribute("aria-labelledby","modal-title");
+  el.setAttribute("aria-describedby","modal-description");
+  el.innerHTML = '<div class="dialog-head"><div><h2 id="modal-title">' + escape(opts.title)
+    + '</h2><p id="modal-description" class="muted">' + escape(opts.description) + '</p></div>'
+    + '<button type="button" class="button" aria-label="关闭对话框" data-close>' + icon("close") + '</button></div>'
+    + opts.body + '<div class="actions"><button type="button" class="button" data-close autofocus>'
+    + (opts.confirm || opts.body.includes('id="password-form"') ? "取消" : "关闭") + '</button>'
+    + (opts.confirm ? '<button type="button" class="button primary" data-confirm>确认模拟</button>' : '') + '</div>';
+  el.querySelectorAll("[data-close]").forEach(button=>button.addEventListener("click",()=>el.close()));
+  el.querySelector("[data-confirm]")?.addEventListener("click",()=>el.close("confirm"));
+  el.addEventListener("close",()=>{
+    el.remove();
+    const fallback = document.querySelector<HTMLElement>("#page-title");
+    (opts.opener.isConnected ? opts.opener : fallback)?.focus({preventScroll:true});
+    if (el.returnValue==="confirm") opts.confirm?.();
+  },{once:true});
+  document.body.append(el);
+  el.showModal();
+  el.querySelector<HTMLElement>("[autofocus]")?.focus();
+  return el;
+}
+function inspect(opener: HTMLElement) {
+  const group = snapshot.status.groups.find(group=>group.channel===opener.dataset.channel);
+  if (!group) return;
+  dialog({ title:"连接详情",description:group.channel + " · 打开时快照 " + clock(snapshot.status.generatedAt),
+    body:dataList([["来源",group.origin],["渲染模式",group.mode],["海外 WebSocket",group.upstreamConnected ? "已连接" : "未连接"],
+      ["应用握手",group.upstreamReady ? "就绪" : "等待握手"],["已握手 / 客户端",number(group.acknowledgedClients)+" / "+number(group.localClients)],
+      ["队列消息",number(group.queuedMessages)],["重连累计",number(group.reconnects)],["上游代数",number(group.generation)],
+      ["连接时长",duration(group.connectedSeconds)]]),opener,sheet:true });
+}
+const fixturePassword = () => rotated ? "demo-password-02" : "demo-password-01";
+function logout() {
+  signedIn=false;
+  resetConfiguration();
+  login();
+  document.getElementById("login-heading")?.focus();
+}
+function password(opener: HTMLElement) {
+  const el = dialog({title:"修改演示密码",description:"演示值仅用于当前标签页。成功后回到登录页。",opener,
+    body:'<form class="fields" id="password-form"><label class="field-label">当前演示密码<input type="password" class="field" name="current" required autocomplete="off"></label>'
+      + '<label class="field-label">新演示密码<input type="password" class="field" name="next" required autocomplete="off"><small>使用 '
+      + (rotated ? "demo-password-01" : "demo-password-02") + '</small></label><p id="password-feedback" class="feedback" role="status" data-tone="bad"></p>'
+      + '<button type="submit" class="button primary">保存演示密码</button></form>'});
+  el.querySelector("form")?.addEventListener("submit",event=>{
+    event.preventDefault();
+    const form=new FormData(event.currentTarget as HTMLFormElement);
+    if (form.get("current")!==fixturePassword() || form.get("next")!==(rotated ? "demo-password-01" : "demo-password-02")) {
+      el.querySelector("#password-feedback")!.textContent="请检查当前演示密码与新演示值。";
       return;
     }
-    confirmConfig(next, opener, false);
+    rotated=!rotated;
+    el.close();
+    logout();
+    document.querySelector("#login-feedback")!.textContent="演示密码已更新，请重新登录。";
+  });
+}
+function repaintConfig() {
+  if (currentPage!=="configuration") return;
+  const container=document.querySelector<HTMLElement>("#page");
+  if (!container) return;
+  const el=container.querySelector<HTMLElement>(".config-grid");
+  if (el) el.outerHTML=configuration();
+  if (inputAnchor) container.querySelector<HTMLElement>(inputAnchor)?.focus({preventScroll:true});
+}
+root.addEventListener("click",event=>{
+  if (!(event.target instanceof Element)) return;
+  const control=event.target.closest<HTMLElement>("[data-action]");
+  if (!control) return;
+  switch (control.dataset.action) {
+    case "skip": event.preventDefault(); focusDestination(); break;
+    case "demo-login": {
+      const form=document.querySelector<HTMLFormElement>("#login-form")!;
+      (form.elements.namedItem("username") as HTMLInputElement).value="operator";
+      (form.elements.namedItem("password") as HTMLInputElement).value=fixturePassword();
+      form.querySelector<HTMLElement>('[type="submit"]')?.focus();
+      break;
+    }
+    case "refresh": refresh(); document.querySelector("#refresh-feedback")!.textContent="已更新样本 " + String(tick); break;
+    case "group": inspect(control); break;
+    case "password": password(control); break;
+    case "logout":
+      if (dirty()) dialog({ title:"退出演示会话",description:"退出将丢弃当前未保存的演示配置。",body:"",opener:control,confirm:logout });
+      else logout();
+      break;
+    default:
+      inputAnchor='#config-form button[type="submit"]';
+      configAction(control.dataset.action ?? "",control,dialog,repaintConfig);
   }
 });
-let previousPage = route();
-window.addEventListener("hashchange", () => {
-  if (previousPage !== route()) { query = ""; health = "all"; }
-  previousPage = route();
-  render();
-  focusDestination();
+root.addEventListener("input",event=>{
+  const field=event.target;
+  if (!(field instanceof HTMLInputElement)) return;
+  if (field.id==="query") { query=field.value; repaintSamples(); }
+  else if (currentPage==="configuration") configInput(field);
 });
-render();
-if (location.hash.includes("/")) focusDestination();
+root.addEventListener("change",event=>{
+  const field=event.target;
+  if (!(field instanceof HTMLSelectElement)) return;
+  if (field.id==="theme") { theme=field.value as Theme; applyTheme(); savePreference("theme",theme); }
+  else if (field.id==="navigation") {
+    navigationMode=field.value as Nav;
+    savePreference("navigation",navigationMode);
+    const frame=root.querySelector<HTMLElement>(".shell")!;
+    frame.dataset.nav=navigationMode;
+    frame.querySelector(".nav")!.innerHTML=navigationLinks();
+    const route=currentRoute();
+    if (currentPage==="configuration") return;
+    if (currentPage==="overview" || currentPage!==route.page) paintPage(false);
+  } else if (field.id==="preset") {
+    preset=field.value as Preset; tick=0; snapshot=sample(preset,tick); repaintSamples();
+  } else if (field.id==="filter") { filter=field.value; repaintSamples(); }
+  else if (currentPage==="configuration") configInput(field);
+});
+root.addEventListener("submit",event=>{
+  const form=event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  event.preventDefault();
+  if (form.id==="login-form") {
+    const data=new FormData(form);
+    if (data.get("username")!=="operator" || data.get("password")!==fixturePassword()) {
+      const area=document.querySelector<HTMLElement>("#login-feedback")!;
+      area.dataset.tone="bad";
+      area.textContent="演示账号或密码不正确。";
+      return;
+    }
+    signedIn=true;
+    shell();
+    focusDestination(currentRoute().target);
+    return;
+  }
+  inputAnchor='#config-form button[type="submit"]';
+  const opener=(event as SubmitEvent).submitter as HTMLElement | null;
+  configSubmit(form,opener ?? form.querySelector<HTMLElement>("button[type=submit]")!,dialog,repaintConfig);
+});
+root.addEventListener("keydown",event=>{
+  const menu=document.querySelector<HTMLDetailsElement>("#preferences");
+  if (event.key==="Escape" && menu?.open && event.target instanceof Node && menu.contains(event.target)) {
+    menu.open=false;
+    menu.querySelector("summary")?.focus();
+  }
+});
+window.addEventListener("hashchange",()=>{
+  if (!signedIn) return;
+  const {page,target}=currentRoute();
+  if (page!==currentPage) { paintPage(true); if (!target) window.scrollTo(0,0); }
+  else focusDestination(target);
+});
+login();
 

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
+import { qualifyNative } from "./native/qualify.mjs";
 
 const { chromium } = await import(process.env.UI_PLAYWRIGHT_IMPORT || "playwright");
 const origin = "http://127.0.0.1:4398";
 const base = process.env.UI_PREVIEW_URL ?? origin;
+const nativePath = process.env.UI_OWNER_PACKAGE ? "/owner-native/native/" : "/native/";
 const server = process.env.UI_PREVIEW_URL ? null : spawn(process.execPath, [
   "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "4398", "--strictPort",
 ], { stdio: "inherit", windowsHide: true });
@@ -16,7 +18,7 @@ const layouts = [[1920,1080], [1440,900], [1280,720], [390,844]];
 
 try {
   for (let attempt = 0; attempt < 50; attempt++) {
-    if (await fetch(base + "/native/").then(response => response.ok).catch(() => false)) break;
+    if (await fetch(base + nativePath).then(response => response.ok).catch(() => false)) break;
     if (attempt === 49) throw new Error("Preview did not answer on loopback");
     await new Promise(resolve => setTimeout(resolve, 150));
   }
@@ -47,15 +49,28 @@ try {
         { type, bytes: bytes.byteLength, gzip: gzipSync(bytes).byteLength })));
     };
     page.on("response", handleBundle);
-    await page.goto(base + "/" + stack + "/", { waitUntil: "networkidle" });
-    await page.getByRole("heading", { name: "运行总览", exact: true }).waitFor();
+    if (stack === "native") {
+      await page.clock.install({ time: new Date("2026-12-04T12:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-12-04T12:00:01Z"));
+    }
+    await page.goto(base + (stack === "native" ? nativePath : "/react/"), { waitUntil: "networkidle" });
+    await page.locator("h1").waitFor();
     await Promise.all(pending);
     page.off("response", handleBundle);
     const primary = page.getByRole("navigation", { name: "主导航" });
     const scenario = page.getByRole("combobox", { name: "演示场景" });
-    async function shot(name) {
+    async function shot(name, fullPage = false) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      await page.screenshot({ path: output + "/" + stack + "-" + name + ".png", animations: "disabled" });
+      await page.screenshot({ path: output + "/" + stack + "-" + name + ".png", animations: "disabled", fullPage });
+    }
+    if (stack === "native") {
+      const qualification = await qualifyNative(page, shot, base);
+      assert.deepEqual(badRequests, [], "Native made a non-fixture request");
+      assert.deepEqual(pageErrors, [], "Native logged a browser error");
+      qualification.checks.push("no API or external requests, no browser errors");
+      report.results[stack] = { ...qualification, assets: Object.fromEntries(bundles) };
+      await page.close();
+      continue;
     }
     for (const [width, height] of layouts) {
       await page.setViewportSize({ width, height });
@@ -157,4 +172,5 @@ try {
   await browser?.close();
   server?.kill();
 }
+
 
