@@ -56,6 +56,9 @@ try {
     async function shot(name) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.screenshot({ path: output + "/" + stack + "-" + name + ".png", animations: "disabled" });
+      if (process.env.UI_REVIEW_JPEGS && ["overview-1440", "overview-390"].includes(name)) {
+        await page.screenshot({ path: output + "/" + stack + "-" + name + ".jpg", quality: 76, animations: "disabled" });
+      }
     }
     for (const [width, height] of layouts) {
       await page.setViewportSize({ width, height });
@@ -102,12 +105,12 @@ try {
     await primary.getByRole("link", { name: "运行总览" }).click();
     await page.getByRole("heading", { name: "运行总览", exact: true }).waitFor();
     for (const [value, status] of [
-      ["healthy", "运行正常"], ["collecting", "等待采样"], ["empty", "无活跃连接"],
+      ["healthy", "本机正常"], ["collecting", "等待采样"], ["empty", "无活跃连接"],
       ["unconfigured", "未配置"], ["unavailable", "状态读取失败"], ["recovering", "等待恢复"],
       ["failed", "服务故障"], ["stale", "样本过期"],
     ]) {
       await scenario.selectOption(value);
-      await page.getByText(status, { exact: true }).first().waitFor();
+      await page.locator("main").getByText(status, { exact: true }).first().waitFor();
       const metric = page.getByRole("region", { name: "连接指标" }).locator("strong").first();
       assert.equal(await metric.textContent(), value === "empty" ? "0" : value === "healthy" ? "64" : "—", stack + ":" + value);
     }

@@ -1,7 +1,7 @@
 import "../shared/theme.css";
 import {
   bars, cacheCounts, candidate, configFields, connectionStatus, demoPage, differences, filterGroups,
-  fixture, format, groupMetrics, initialConfig, navigation, periods, pressure, route, scenarios, services,
+  fixture, format, groupMetrics, initialConfig, navigation, periods, pressure, qualityMetrics, route, scenarios, services,
   validDomain, type Config, type Group, type Scenario, type Status,
 } from "../shared/demo.js";
 import { icons } from "../shared/icons.js";
@@ -62,7 +62,7 @@ function rows() {
     const message = data.groups.length ? "没有匹配的共享组" : data.connections.label;
     return '<tr><td class="empty" colspan="6">' + message + "</td></tr>";
   }
-  return groups.map(group => '<tr><td><button type="button" class="table-link" data-action="group" data-id="'
+  return groups.map(group => '<tr><td><button type="button" class="table-link" id="group-' + group.id + '" data-action="group" data-id="'
     + group.id + '">' + group.channel + "</button><small>" + group.origin + '</small></td><td class="optional">'
     + group.mode + "</td><td>" + badge(connectionStatus(group)) + '</td><td class="num">' + group.ack + " / "
     + group.clients + '</td><td class="num optional">' + group.queue + '</td><td class="num optional">'
@@ -106,6 +106,11 @@ function traffic(full: boolean) {
       '<div class="mini-metric"><span>' + label + "</span><strong>" + value + "</strong></div>").join("") + "</div>"
       + chart() + (full ? pairs(cacheCounts.map(([label,count]) => [label, format(count)])) : "")
       : '<p class="empty">暂无可用流量样本</p>') + "</section>";
+}
+function quality() {
+  return '<section class="card quality">' + heading("连接质量", "本次 Fanout 启动以来累计")
+    + '<div class="mini-metrics">' + qualityMetrics(fixture(scenario)).map(([label,value]) =>
+      '<div class="mini-metric"><span>' + label + '</span><strong>' + value + '</strong></div>').join("") + '</div></section>';
 }
 function diagnostics(full: boolean) {
   const data = fixture(scenario);
@@ -151,7 +156,7 @@ function render() {
   const menu = navigation.map(item => '<a class="side-link" href="#' + item.id + '"'
     + (page === item.id ? ' aria-current="page"' : "") + ">" + icon(item.icon) + "<span>" + item.title + "</span></a>").join("");
   const options = scenarios.map(([value,label]) => '<option value="' + value + '"' + (scenario === value ? " selected" : "") + ">" + label + "</option>").join("");
-  const content = page === "overview" ? incident() + metrics() + '<div class="work-grid"><div class="stack">' + connections(false)
+  const content = page === "overview" ? incident() + metrics() + '<div class="work-grid"><div class="stack">' + connections(false) + quality()
     + '</div><div class="stack">' + traffic(false) + diagnostics(false) + "</div></div>"
     : page === "connections" ? connections(true) : page === "traffic" ? '<div class="detail-grid">' + traffic(true) + "</div>"
     : page === "health" ? '<div class="detail-grid">' + diagnostics(true) + "</div>" : configuration();

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "../shared/theme.css";
 import {
   bars, cacheCounts, candidate, configFields, connectionStatus, demoPage, differences, filterGroups,
-  fixture, format, groupMetrics, initialConfig, navigation, periods, pressure, route, scenarios, services,
+  fixture, format, groupMetrics, initialConfig, navigation, periods, pressure, qualityMetrics, route, scenarios, services,
   validDomain, type Config, type Group, type Scenario,
 } from "../shared/demo";
 import { icons } from "../shared/icons";
@@ -64,7 +64,7 @@ function Connections({ data, full, inspect }: { data: Data; full: boolean; inspe
         <th scope="col" className="num optional">重连</th>
       </tr></thead><tbody>
         {rows.map(group => <tr key={group.id}>
-          <td><button type="button" className="table-link" onClick={event => inspect(group, event.currentTarget)}>{group.channel}</button><small>{group.origin}</small></td>
+          <td><button type="button" className="table-link" id={"group-" + group.id} onClick={event => inspect(group, event.currentTarget)}>{group.channel}</button><small>{group.origin}</small></td>
           <td className="optional">{group.mode}</td><td><Badge status={connectionStatus(group)} /></td>
           <td className="num">{group.ack} / {group.clients}</td><td className="num optional">{group.queue}</td>
           <td className="num optional">{group.reconnects}</td>
@@ -91,6 +91,13 @@ function Traffic({ data, full }: { data: Data; full: boolean }) {
       </div>
       {full && <Pairs values={cacheCounts.map(([label, count]) => [label, format(count)])} />}
     </> : <p className="empty">暂无可用流量样本</p>}
+  </Card>;
+}
+function Quality({ data }: { data: Data }) {
+  return <Card className="quality">
+    <CardHeader title="连接质量" description="本次 Fanout 启动以来累计" />
+    <div className="mini-metrics">{qualityMetrics(data).map(([label, value]) =>
+      <div className="mini-metric" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
   </Card>;
 }
 function Diagnostics({ data, scenario, full }: { data: Data; scenario: Scenario; full: boolean }) {
@@ -232,7 +239,7 @@ function App() {
         </div>
       </div>
       {page === "overview" && <><Incident data={data} /><Metrics data={data} /><div className="work-grid">
-        <div className="stack"><Connections key={"overview-" + scenario} full={false} data={data} inspect={inspect} /></div>
+        <div className="stack"><Connections key={"overview-" + scenario} full={false} data={data} inspect={inspect} /><Quality data={data} /></div>
         <div className="stack"><Traffic full={false} data={data} /><Diagnostics full={false} scenario={scenario} data={data} /></div>
       </div></>}
       {page === "connections" && <Connections key={"connections-" + scenario} full data={data} inspect={inspect} />}

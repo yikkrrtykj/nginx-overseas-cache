@@ -39,7 +39,7 @@ type Notice = { title: string; body: string; category: string; target: Page; anc
 type Fixture = { health: Status; freshness: string; phase: string; time: string; connections: Status;
   groups: Group[]; traffic: boolean; disk: boolean; incident?: Notice };
 const baseline: Fixture = {
-  health: ok, freshness: "样本有效", phase: "稳定运行", time: "12:40:08",
+  health: { label: "本机正常", tone: "ok" }, freshness: "样本有效", phase: "稳定运行", time: "12:40:08",
   connections: { label: "快照有效", tone: "ok" }, groups: groupFixture, traffic: true, disk: true,
 };
 function notice(title: string, body: string, target: Page, tone: Tone, category: string, anchor?: string): Notice {
@@ -48,7 +48,7 @@ function notice(title: string, body: string, target: Page, tone: Tone, category:
 export function fixture(scenario: Scenario): Fixture {
   switch (scenario) {
     case "warning":
-      return { ...baseline, incident: notice("主舞台上游正在重连", "main-stage 有 3 台客户端仍在等待握手。", "connections", "warn", "业务告警") };
+      return { ...baseline, incident: notice("主舞台上游正在重连", "main-stage 有 3 台客户端仍在等待握手。", "connections", "warn", "业务告警", "group-stage") };
     case "healthy":
       return { ...baseline, groups: groupFixture.map(group => ({ ...group, ack: group.clients, queue: 0, reconnects: 0, ready: true, connectedFor: group.id === "stage" ? "02:14:20" : group.connectedFor })) };
     case "empty":
@@ -89,6 +89,12 @@ export function groupMetrics(data: Fixture) {
     { label: "已确认握手", value: number(ack), icon: "check", note: visible ? "共 " + format(clients) + " 台客户端" : "已发送 join_res" },
   ];
 }
+export function qualityMetrics(data: Fixture) {
+  const valid = data.connections.tone === "ok" || data.connections.label === "无活跃连接";
+  const reconnects = data.groups.reduce((sum, group) => sum + group.reconnects, 0);
+  return [["上游重连", valid ? format(reconnects) : "—"], ["慢端断开", valid ? "0" : "—"],
+    ["队列溢出", valid ? "0" : "—"]] as const;
+}
 export function services(scenario: Scenario): { name: string; detail: string; status: Status }[] {
   const missing = ["collecting", "stale", "unavailable"].includes(scenario);
   const missingStatus = scenario === "collecting" ? waiting : { label: "未知", tone: "quiet" as const };
@@ -114,7 +120,7 @@ export function validDomain(value: string) {
   return /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(value);
 }
 export function demoPage(value: string): boolean {
-  try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "demo.example" && !url.username && !url.password; }
+  try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "demo.example" && url.pathname === "/preview" && !url.search && !url.hash && !url.username && !url.password; }
   catch { return false; }
 }
 export function route(): Page {
