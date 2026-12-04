@@ -114,7 +114,7 @@ jobs:
                 done
                 unzip -p "$a05_dir/$name.zip" candidate.json > "$a05_dir/$name-build.json"
                 jq -e --arg c "$PRODUCT" --arg t "$TREE" '.commit==$c and .tree==$t and .architecture=="amd64" and .version=="v2.0.0-rc.4"' "$a05_dir/$name-build.json" >/dev/null
-                gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$a05_dir/$name-job.log"
+                gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$a05_dir/$name-job.log"
                 test -s "$a05_dir/$name-job.log"
               done
             done
@@ -150,6 +150,8 @@ jobs:
           | A05 matrix | [12/12](https://github.com/$GITHUB_REPOSITORY/actions/runs/$A05_RUN) |
 
           release.zip preserves the original Actions ZIP bytes. The standalone tarballs, release notes and RELEASE-SHA256SUMS come from that ZIP. SHA256SUMS covers the archive files and screenshots. CI.json records workflow attempts, exact tested source, and job links. A05-ARTIFACTS.json and a05-qualification-evidence.tar.gz preserve the 12 artifact bindings and original job logs.
+
+          The [first archive attempt](https://github.com/$GITHUB_REPOSITORY/actions/runs/47290977044) stopped before publishing because gh refused terminal escape sequences in raw job logs. The corrected archive job writes those unmodified logs to files.
 
           Screenshots use synthetic product UI test data. The [main Chromium Artifact](https://github.com/$GITHUB_REPOSITORY/actions/runs/$STANDARD_RUN/artifacts/$SCREEN_ASSET) produced eight screenshots. The maintenance summary was captured with the same product Tree in a local Chromium test and synthetic read-only maintenance state.
 
