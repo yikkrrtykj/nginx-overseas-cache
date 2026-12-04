@@ -48,8 +48,8 @@ export function configuration() {
     + '<div class="actions"><button class="button" type="submit"' + readonly + '>核对回滚</button></div></form></section></div>'
     + '<div class="stack"><section class="panel">' + header("网页识别")
     + '<form id="discover-form" class="fields"><p class="muted">示例网页 https://demo.example/preview · 资源 https://demo.example/assets/view.js</p>'
-    + field("原始网页地址","source",model.source,"url","required maxlength=4096")
-    + field("F12 资源地址（可选）","resource",model.resource,"url","maxlength=4096")
+    + field("原始网页地址","source",model.source,"password","required maxlength=4096")
+    + field("F12 资源地址（可选）","resource",model.resource,"password","maxlength=4096")
     + '<div class="actions"><button class="button" type="submit"' + readonly + '>模拟识别</button></div>'
     + '<p id="discovery-feedback" class="feedback" role="status" data-tone="' + (model.discovered ? "good" : "bad") + '">' + escape(model.discovery) + '</p>'
     + (model.discovered ? '<div class="tile" id="candidate"><h3>' + candidate.cdnHost + '</h3><small>可用候选 · 频道 preview</small>'
@@ -72,7 +72,8 @@ export function configInput(input: HTMLInputElement | HTMLSelectElement) {
   if (fields.some(([key])=>input.name === key)) model.draft[input.name as Field] = input.value;
   if (input.name === "token") model.fakeToken = input.value !== "";
   if (input.name === "source" || input.name === "resource") {
-    model[input.name] = input.value;
+    const pathname = input.name === "source" ? "/preview" : "/assets/view.js";
+    model[input.name] = demoUrl(input.value,pathname) ? input.value : "";
     if (model.discovered || model.identified) {
       model.discovered = false;
       model.changedSource = model.identified;
@@ -146,7 +147,11 @@ export function configSubmit(form: HTMLFormElement, opener: HTMLElement, show: D
   if (model.pending) return;
   const data = new FormData(form);
   if (form.id === "discover-form") {
-    model.discovered = demoUrl(model.source,"/preview") && (!model.resource || demoUrl(model.resource,"/assets/view.js"));
+    const source = String(data.get("source") ?? "");
+    const resource = String(data.get("resource") ?? "");
+    model.discovered = demoUrl(source,"/preview") && (!resource || demoUrl(resource,"/assets/view.js"));
+    model.source = model.discovered ? source : "";
+    model.resource = model.discovered ? resource : "";
     if (!model.discovered) model.changedSource = model.identified;
     model.discovery = model.discovered ? "找到一个演示候选。" : "请核对示例网页和 F12 资源地址。";
     const token = document.querySelector<HTMLInputElement>('[name="token"]');

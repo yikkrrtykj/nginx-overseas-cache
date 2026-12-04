@@ -242,7 +242,15 @@ export async function qualifyNative(page, shot, base) {
     assert.equal(await page.evaluate(()=>document.activeElement.name),"originHost");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await main.getByText("未保存修改",{exact:true}).waitFor();
-    await page.getByLabel("原始网页地址").fill("https://demo.example/preview");
+    const sourceUrl=page.getByLabel("原始网页地址");
+    const resourceUrl=page.getByLabel("F12 资源地址（可选）");
+    assert.equal(await sourceUrl.getAttribute("type"),"password");
+    assert.equal(await resourceUrl.getAttribute("type"),"password");
+    await sourceUrl.fill("https://demo.example/preview?token=fixture-rejected");
+    await page.getByRole("button",{name:"模拟识别"}).click();
+    await main.getByText("请核对示例网页和 F12 资源地址。").waitFor();
+    assert.equal(await sourceUrl.inputValue(),"");
+    await sourceUrl.fill("https://demo.example/preview");
     await page.getByLabel("F12 资源地址（可选）").fill("https://demo.example/assets/view.js");
     await page.getByRole("button",{name:"模拟识别"}).click();
     await page.getByRole("button",{name:"填入候选配置"}).click();
