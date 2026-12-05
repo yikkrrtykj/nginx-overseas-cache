@@ -111,6 +111,8 @@ dd { overflow-wrap:anywhere; }
 .overview-groups { padding:0 var(--pad) 11px; }
 .overview-groups li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
 .overview-groups .group-name { min-width:0; }
+.overview-groups .group-name strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.overview-groups .group-name small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .overview-groups .group-count { color:var(--muted); white-space:nowrap; }
 .table-wrap { overflow:auto; }
 table { width:100%; border-collapse:collapse; text-align:start; }

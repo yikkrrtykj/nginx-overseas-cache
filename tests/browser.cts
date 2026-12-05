@@ -84,7 +84,9 @@ async function verifyHealthConsole(page: Page, url: string) {
     {name: 'normal-advanced', patch: {}, open: true},
     {name: 'nginx-unavailable', patch: {state: 'error', alerts: [stopped],
       services: base.services.map(item => item.id === 'nginx' ? {...item, lifecycle: 'stopped'} : item)}},
-    {name: 'multiple-alerts', patch: {state: 'error', alerts: [stopped, mismatch]}, open: true},
+    {name: 'multiple-alerts', patch: {state: 'error', alerts: [stopped, mismatch],
+      services: base.services.map(item => item.id === 'nginx' ? {...item, lifecycle: 'stopped'} :
+        item.id === 'fanout' ? {...item, version: 'mismatch'} : item)}, open: true},
     {name: 'expired-sample', patch: {state: 'error', sample: {...sample, ageMs: 62000, state: 'expired'},
       alerts: [makeAlert('diagnostics', 'sample-expired', 'diag-freshness')]}},
     {name: 'version-mismatch', patch: {state: 'error', alerts: [mismatch],
@@ -123,7 +125,8 @@ async function verifyHealthConsole(page: Page, url: string) {
     }
     if (endpoint.endsWith('/traffic')) return route.fulfill({json: {ok: true, traffic: current.business ? {
       state: 'healthy', nginxState: 'healthy', entries: 24, responseBytes: 68000, upstreamRequests: 6, hitResponseBytes: 53000,
-      windowFrom: observedAt, windowThrough: observedAt, counts: {HIT: 18, MISS: 6},
+      windowFrom: new Date(Date.parse(observedAt) - 1500000).toISOString(), windowThrough: observedAt,
+      observedAt, errors: 0, sampleBounded: true, counts: {HIT: 18, MISS: 6},
       points: Array.from({length: 6}, (_, i) => ({time: new Date(Date.parse(observedAt) - (5 - i) * 300000).toISOString(), entries: i * 2 - (i === 0 ? 0 : 2), upstreamRequests: i > 2 ? i - 2 : 0})),
     } : {state: 'empty', nginxState: 'healthy', entries: 0}}});
     const diagnostics: Diagnostics = {
@@ -322,6 +325,10 @@ async function verifyContrast(page: Page, theme: string) {
 }
 
 async function verifyLayouts(page: Page, url: string) {
+  assert.deepEqual(await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('[id]')].map(el => el.id);
+    return ids.filter((id, i) => ids.indexOf(id) !== i);
+  }), []);
   const pages = ['overview', 'configuration', 'connections', 'diagnostics'];
   const selected = new Set([1920, 1440, 1366, 390]);
   for (const theme of ['dark', 'light']) {
@@ -404,7 +411,7 @@ async function verifyPeriodicUpdates(page: Page, url: string) {
     peak = Math.max(peak, active);
     try {
       if (stalled) return await route.fulfill({status: 503, json: {ok: false, message: '<em>status unavailable</em>'}});
-      const first = makeGroup('0123456789ab', {queuedMessages: calls, upstreamReady: calls === 1});
+      const first = makeGroup('0123456789ab', {queuedMessages: calls, upstreamReady: calls === 1, acknowledgedClients: calls === 1 ? 32 : 0});
       const second = makeGroup('ffabcdef0123');
       await route.fulfill({json: {ok: true, status: {...base, generatedAt: new Date().toISOString(),
         localClients: 64, acknowledgedClients: calls === 1 ? 64 : 32, activeHubs: 2, upstreamConnections: 2,

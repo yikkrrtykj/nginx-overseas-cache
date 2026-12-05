@@ -221,7 +221,7 @@ async function apply(path: 'config' | 'rollback', data: object): Promise<void> {
   const fields = [...configFields.map(([id])=>id), 'render-token', 'source', 'evidence', 'backup'];
   for (const id of fields) input(id).readOnly = true;
   try {
-    const result = await mutation<Changed>(path, data);
+    const result = await mutation<Changed>(path, data, AbortSignal.timeout(85000));
     reportApplied(path === 'rollback' ? {...result, message: '回滚完成 · ' + (result.message ?? '配置已恢复')} : result);
   }
   catch (err) {
@@ -237,7 +237,7 @@ async function changePassword(event: SubmitEvent): Promise<void> {
     submit.disabled = true;
     notice('password-error', '');
     try {
-      await mutation('password', { currentPassword: input('current-password').value, newPassword: input('new-password').value });
+      await mutation('password', { currentPassword: input('current-password').value, newPassword: input('new-password').value }, AbortSignal.timeout(15000));
       form('password-form').reset();
       location.replace('/login');
     } catch (err) { notice('password-error', message(err)); }
@@ -275,7 +275,7 @@ export function initializeConfiguration(): void {
   form('password-form').addEventListener('submit', event => void changePassword(event));
   button('logout').addEventListener('click', () => void perform('logout', async () => {
     try {
-      await request('logout', {});
+      await mutation('logout', {}, AbortSignal.timeout(5000));
       location.replace('/login');
     } catch (err) { notice('console-feedback', message(err)); }
   }));

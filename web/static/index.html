@@ -34,7 +34,7 @@
   <section data-page id="overview" aria-labelledby="overview-title">
     <header class="page-head">
       <div><h1 id="overview-title" tabindex="-1">运行总览</h1><p>赛事 H5 包装的现场接入与转发</p></div>
-      <div class="page-status"><span id="system-badge" class="status" data-tone="loading" role="status">正在采集</span><time id="sample-age"></time></div>
+      <div class="page-status"><span id="system-badge" class="status" data-tone="loading" role="status">正在采集</span><span id="sample-age" class="subtle"></span></div>
     </header>
     <div id="business-alarm" class="health-alarm" data-tone="degraded" hidden>
       <p id="business-alarm-text"></p><a href="#connections" class="quiet">查看共享连接</a>
@@ -89,7 +89,7 @@
       </section>
       <section id="diag-quality" class="panel" aria-labelledby="quality-title" tabindex="-1">
         <div class="section-head"><div><h2 id="quality-title">连接质量</h2><p>重连、断开及溢出为本次 Fanout 启动以来累计</p></div></div>
-        <dl class="core-health quality-health" id="diag-quality" tabindex="-1">
+        <dl class="core-health quality-health">
             <div><dt>上游重连</dt><dd id="reconnects">—</dd></div>
             <div><dt>慢端断开</dt><dd id="slow-clients">—</dd></div>
             <div><dt>队列溢出</dt><dd id="overflows">—</dd></div>
@@ -148,7 +148,7 @@
   <section data-page id="connections" aria-labelledby="connections-page-title" hidden>
     <header class="page-head"><div><h1 id="connections-page-title" tabindex="-1">共享连接</h1><p>查看海外 WebSocket、应用握手与内网客户端</p></div></header>
     <section id="connection-table" class="panel" aria-labelledby="connections-title">
-        <div class="section-head"><div><h2 id="connections-title">共享连接</h2><p id="connections-description">正在读取 Fanout 状态</p></div><span id="status-badge" class="status" data-tone="loading">读取中</span></div>
+        <div class="section-head"><div><h2 id="connections-title">共享组</h2><p id="connections-description">正在读取 Fanout 状态</p></div><span id="status-badge" class="status" data-tone="loading">读取中</span></div>
         <div class="filters">
           <label>搜索共享组<input id="group-search" type="search" autocomplete="off" maxlength="253" placeholder="来源、频道或模式"></label>
           <label>上游与握手<select id="group-filter">
