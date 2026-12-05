@@ -11,6 +11,8 @@ on:
       - 'scripts/**'
       - 'systemd/**'
       - 'tests/qualification/**'
+      - 'web/src/**'
+      - 'web/static/**'
       - '.github/workflows/deployment-recovery.yml'
 permissions:
   contents: read
