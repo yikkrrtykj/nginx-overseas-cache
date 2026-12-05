@@ -177,9 +177,8 @@ function reportApplied(data: Changed & { message?: string }): void {
 }
 function validate(data: WriteConfig): boolean {
   if (!form('config-form').reportValidity()) return false;
-  const host = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i;
-  if (!host.test(data.originHost) || !host.test(data.cdnHost) || !data.channelId || !data.accountId) {
-    validationLabel('fail', '请输入主站、CDN 域名、频道和账户。域名字段只接受域名。');
+  if (!data.originHost || !data.cdnHost || !data.channelId || !data.accountId) {
+    validationLabel('fail', '请输入主站、CDN 域名、频道和账户。');
     return false;
   }
   if ((identified || !config?.tokenPresent) && !data.token) {
@@ -187,7 +186,7 @@ function validate(data: WriteConfig): boolean {
     input('render-token').focus();
     return false;
   }
-  validationLabel('pass', '字段校验通过。应用时由服务端检查并重载。');
+  validationLabel('pass', '必填字段已填写。应用时由服务端校验域名和配置并重载。');
   return true;
 }
 async function save(event: SubmitEvent): Promise<void> {

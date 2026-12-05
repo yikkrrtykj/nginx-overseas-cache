@@ -736,6 +736,20 @@ async function run() {
     const restored = await (await page.request.get(url + '/api/v2/config')).json();
     assert.notEqual(restored.config.channelId, 'new-stage');
 
+    // Existing rc.4 server normalization also applies to manually entered names.
+    await page.locator('#origin').fill('Bücher.Example');
+    await page.locator('#cdn').fill('cdn.origin.example.');
+    await page.locator('#validate-config').click();
+    await whenText(page, '#config-validation', '必填字段已填写');
+    await page.locator('#save').click();
+    await whenText(page, '#diff', 'Bücher.Example');
+    const domainSaved = page.waitForResponse(response => response.url() === configEndpoint && response.request().method() === 'POST');
+    await page.locator('#confirm button[value=confirm]').click();
+    assert.equal((await domainSaved).status(), 200);
+    await whenText(page, '#applied-config', 'xn--bcher-kva.example');
+    assert.equal(await page.locator('#origin').inputValue(), 'xn--bcher-kva.example');
+    assert.equal(await page.locator('#cdn').inputValue(), 'cdn.origin.example');
+
     await navigate(page, 'overview');
     for (const [mode, tone, value] of [
       ['loading', 'loading', '—'], ['empty', 'healthy', '0'],
