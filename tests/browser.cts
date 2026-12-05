@@ -81,7 +81,18 @@ async function verifyHealthConsole(page: Page, url: string) {
       securityUpdates: 'enabled', serviceRestarts: 'automatic', automaticReboot: 'true', activity: 'active', rebootRequired: 'true',
     }}},
     {name: 'normal-traffic', patch: {}, business: true},
-    {name: 'normal-advanced', patch: {}, open: true},
+    {name: 'full-diagnostics', patch: {disk: {...base.disk!, usedBytes: 470 * 2 ** 20, reservedBytes: 42 * 2 ** 20}},
+      open: true, detail: {
+        recovery: {phase: 'recovered', current: true, observedAt},
+        management: {policy: 'pinned', policyPreserved: true, requiresAuthorization: false, listeners: [
+          {scope: 'lan', state: 'available', reason: 'fixed-lan', observedAt},
+          {scope: 'loopback', state: 'available', reason: 'loopback', observedAt},
+        ]},
+        maintenance: {observedAt, aptDailyTimer: 'active', aptUpgradeTimer: 'active', periodicUnattendedUpgrade: 'enabled',
+          securityUpdates: 'enabled', serviceRestarts: 'list-only', automaticReboot: 'false', activity: 'idle', rebootRequired: 'false'},
+        services: base.services.map(({id}) => ({id, state: 'PASS', active: 'active', observedAt,
+          ...(id === 'fanout' ? {automaticRestarts: 3} : {})})),
+      }},
     {name: 'nginx-unavailable', patch: {state: 'error', alerts: [stopped],
       services: base.services.map(item => item.id === 'nginx' ? {...item, lifecycle: 'stopped'} : item)}},
     {name: 'multiple-alerts', patch: {state: 'error', alerts: [stopped, mismatch],
@@ -488,12 +499,13 @@ async function performanceSample(browser: Browser, url: string, label: string, s
   let count = false;
   page.on('response', response => {
     const pathname = new URL(response.url()).pathname;
-    if (!count || !(/^\/api\/v2\//.test(pathname) || /^\/assets\/.*\.(js|css)$/.test(pathname))) return;
+    const asset = pathname === '/app.css' || /^\/assets\/.*\.(js|css)$/.test(pathname);
+    if (!count || !(asset || pathname.startsWith('/api/v2/'))) return;
     reads.push(response.body().then(bytes => {
       const record = counters[pathname] ?? {requests: 0, responseBytes: 0};
       record.requests++;
       record.responseBytes += bytes.length;
-      if (pathname.startsWith('/assets/')) record.gzipBytes = gzipSync(bytes, {level: 9}).length;
+      if (asset) record.gzipBytes = gzipSync(bytes, {level: 9}).length;
       counters[pathname] = record;
     }));
   });

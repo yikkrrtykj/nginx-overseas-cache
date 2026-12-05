@@ -115,7 +115,7 @@ function present(result: Discovery): void {
   input('channel').value = result.channelId;
   input('account').value = result.accountId;
   input('render-token').value = result.token;
-  write('token-hint', '网页识别后须填写本次渲染 Token');
+  write('token-hint', result.token ? '已提取本次 Token，可在应用前替换' : '请输入本次渲染 Token');
   const area = element('discovery-result', HTMLElement);
   const warnings = result.warnings.map(warning => node('p', warning, 'notice'));
   const candidates = node('div', undefined, 'data-list');
