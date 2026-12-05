@@ -1,6 +1,6 @@
 import type { SpawnOptions } from 'node:child_process';
 import type { Browser, Page } from '../web/node_modules/playwright-core';
-import type { Diagnostics, Evidence, Health, HealthAlert } from '../web/src/api.js';
+import type { Diagnostics, Evidence, Group, Health, HealthAlert, Status } from '../web/src/api.js';
 
 const assert: typeof import('node:assert/strict') = require('node:assert/strict');
 const { spawn } = require('node:child_process') as typeof import('node:child_process');
@@ -294,6 +294,33 @@ async function verifyHealthConsole(page: Page, url: string) {
   }
 }
 
+async function verifyContrast(page: Page, theme: string) {
+  const ratios = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    const luminance = (token: string) => {
+      const hex = css.getPropertyValue(token).trim().slice(1);
+      const normalized = hex.length === 3 ? Array.from(hex, value => value + value).join('') : hex;
+      const [r, g, b] = [0, 2, 4].map(i => {
+        const v = parseInt(normalized.slice(i, i + 2), 16) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return .2126 * r! + .7152 * g! + .0722 * b!;
+    };
+    const pairs = [
+      ['--text', '--bg', 4.5], ['--text', '--panel', 4.5], ['--muted', '--panel', 4.5],
+      ['--muted', '--bg', 4.5], ['--faint', '--panel', 4.5], ['--primary-ink', '--primary', 4.5],
+      ['--good', '--good-surface', 4.5], ['--warn', '--warn-surface', 4.5], ['--bad', '--bad-surface', 4.5],
+      ['--input', '--field', 3], ['--focus', '--panel', 3], ['--chart', '--panel', 3],
+    ] as const;
+    return pairs.map(([a, b, minimum]) => {
+      const first = luminance(a) + .05, second = luminance(b) + .05;
+      return {a, b, minimum, ratio: Math.max(first, second) / Math.min(first, second)};
+    });
+  });
+  for (const pair of ratios) assert.ok(pair.ratio >= pair.minimum, theme + ' contrast ' + JSON.stringify(pair));
+  await writeFile(path.join(artifact, 'contrast-' + theme + '.json'), JSON.stringify(ratios, null, 2));
+}
+
 async function verifyLayouts(page: Page, url: string) {
   const pages = ['overview', 'configuration', 'connections', 'diagnostics'];
   const selected = new Set([1920, 1440, 1366, 390]);
@@ -302,6 +329,7 @@ async function verifyLayouts(page: Page, url: string) {
     await page.locator('#theme').selectOption(theme);
     await page.locator('#preferences summary').click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+    await verifyContrast(page, theme);
     for (const [width, height] of sizes) {
       await page.setViewportSize({width, height});
       for (const id of pages) {
@@ -328,6 +356,13 @@ async function verifyLayouts(page: Page, url: string) {
   await page.locator('#preferences summary').click();
   await page.locator('#theme').selectOption('dark');
   await page.locator('#preferences summary').click();
+  await page.goto(url + '/');
+  await page.keyboard.press('Tab');
+  assert.ok(await page.locator('.skip').evaluate(el => document.activeElement === el));
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('#main').evaluate(el => document.activeElement === el));
+  await page.goto(url + '/#traffic');
+  assert.ok(await page.locator('#overview h1').isVisible());
   await page.goto(url + '/#advanced-diagnostics');
   assert.ok(await page.locator('#diagnostics h1').isVisible());
   await navigate(page, 'configuration');
@@ -347,6 +382,95 @@ async function verifyLayouts(page: Page, url: string) {
   }
   await page.setViewportSize({width: 1440, height: 900});
   await navigate(page, 'overview');
+}
+
+async function verifyPeriodicUpdates(page: Page, url: string) {
+  await navigate(page, 'connections');
+  const base: Status = (await (await page.request.get(url + '/api/v2/status')).json()).status;
+  const channel = 'same-stage-' + 'long-identifier-'.repeat(12);
+  const origin = '<em>origin.example</em>';
+  const makeGroup = (tokenId: string, changes: Partial<Group> = {}): Group => ({
+    origin, channel, mode: 'onair', tokenId, upstreamConnected: true, upstreamReady: true,
+    localClients: 32, acknowledgedClients: 32, queuedMessages: 0, ...changes,
+  });
+  const endpoint = url + '/api/v2/status';
+  let stalled = false;
+  let calls = 0;
+  let active = 0;
+  let peak = 0;
+  const routeHandler: Parameters<Page['route']>[1] = async route => {
+    calls++;
+    active++;
+    peak = Math.max(peak, active);
+    try {
+      if (stalled) return await route.fulfill({status: 503, json: {ok: false, message: '<em>status unavailable</em>'}});
+      const first = makeGroup('0123456789ab', {queuedMessages: calls, upstreamReady: calls === 1});
+      const second = makeGroup('ffabcdef0123');
+      await route.fulfill({json: {ok: true, status: {...base, generatedAt: new Date().toISOString(),
+        localClients: 64, acknowledgedClients: calls === 1 ? 64 : 32, activeHubs: 2, upstreamConnections: 2,
+        savedUpstreamConnections: 62, groups: [first, second], state: calls === 1 ? 'healthy' : 'degraded',
+        quality: {link: calls === 1 ? 'healthy' : 'degraded', recentGrowth: [],
+          ...(calls > 1 ? {alertCode: 'upstream-degraded'} : {})}},
+      }});
+    } finally { active--; }
+  };
+  await page.route(endpoint, routeHandler);
+  try {
+    await page.setViewportSize({width: 390, height: 844});
+    const search = page.locator('#group-search');
+    await search.fill('same-stage');
+    await whenText(page, '#connections-description', '2 / 2');
+    assert.equal(await page.locator('#groups tr').count(), 2);
+    assert.equal(await page.locator('#groups em').count(), 0);
+    assert.equal(await page.locator('#groups button').first().textContent(), origin);
+    const table = page.locator('#groups').locator('xpath=ancestor::table/..');
+    await table.evaluate(el => { el.scrollLeft = 130; });
+    const scroll = await table.evaluate(el => el.scrollLeft);
+    assert.ok(scroll > 0);
+    const firstPoll = calls;
+    await whenText(page, '#groups', '应用握手未完成');
+    assert.ok(calls > firstPoll);
+    assert.equal(await search.evaluate(el => document.activeElement === el && (el as HTMLInputElement).value === 'same-stage'), true);
+    assert.equal(await table.evaluate(el => el.scrollLeft), scroll);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator('#groups button').first().click();
+    const details = page.locator('#inspector');
+    await details.waitFor({state: 'visible'});
+    await whenText(page, '#inspector', '0123456789ab');
+    const initial = await details.textContent();
+    const dialogControl = details.locator('button').first();
+    await dialogControl.focus();
+    stalled = true;
+    await whenText(page, '#groups', '<em>status unavailable</em>');
+    assert.equal(await page.locator('#groups em').count(), 0);
+    assert.equal(await details.textContent(), initial);
+    assert.ok(await details.isVisible());
+    assert.ok(await dialogControl.evaluate(el => el === document.activeElement));
+    stalled = false;
+    await whenText(page, '#connections-description', '2 / 2');
+    await page.keyboard.press('Escape');
+    await details.waitFor({state: 'hidden'});
+    assert.equal(await search.inputValue(), 'same-stage');
+    await page.locator('#group-filter').selectOption('pending');
+    await whenText(page, '#connections-description', '1 / 2');
+    await navigate(page, 'overview');
+    await whenText(page, '#local-clients', '64');
+    await whenText(page, '#acknowledged', '32');
+    await page.screenshot({path: path.join(artifact, 'r3-64-clients-handshake-warning-390x844.png'), fullPage: true});
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.screenshot({path: path.join(artifact, 'r3-64-clients-handshake-warning-1440x900.png'), fullPage: true});
+    await navigate(page, 'configuration');
+    const draft = page.locator('#channel');
+    await draft.fill('keep-this-edit-on-poll');
+    const before = calls;
+    await page.waitForFunction(([key, hash]) => location.hash === hash && document.activeElement?.id === key, ['channel','#configuration']);
+    await new Promise(resolve => setTimeout(resolve, 3200));
+    assert.ok(calls > before);
+    assert.equal(await draft.evaluate(el => document.activeElement === el && (el as HTMLInputElement).value === 'keep-this-edit-on-poll'), true);
+    assert.equal(peak, 1);
+  } finally {
+    await page.unroute(endpoint, routeHandler);
+  }
 }
 
 async function performanceSample(browser: Browser, url: string, label: string, seconds: number) {
@@ -530,6 +654,7 @@ async function run() {
     }
     await before.close();
     await verifyHealthConsole(page, url);
+    await verifyPeriodicUpdates(page, url);
     await page.setViewportSize({ width: 1440, height: 900 });
     await navigate(page, 'connections');
     await page.reload();
@@ -559,6 +684,25 @@ async function run() {
     assert.match(await page.locator('#backup').inputValue(), /^admin-/);
     await page.locator('#configuration').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(artifact, 'v2-configuration.png') });
+
+    // On a forbidden write, refresh the nonce for a later intentional action.
+    let deniedWrites = 0;
+    let nonceReads = 0;
+    const configEndpoint = url + '/api/v2/config';
+    const deny: Parameters<Page['route']>[1] = async route => {
+      if (route.request().method() === 'GET') { nonceReads++; return route.fallback(); }
+      deniedWrites++;
+      await route.fulfill({status: 403, json: {ok: false, message: '<em>write denied</em>'}});
+    };
+    await page.route(configEndpoint, deny);
+    await page.locator('#channel').fill('manual-retry-required');
+    await page.locator('#save').click();
+    await page.locator('#confirm button[value=confirm]').click();
+    await whenText(page, '#operation', '<em>write denied</em>');
+    assert.equal(await page.locator('#operation em').count(), 0);
+    assert.equal(deniedWrites, 1);
+    assert.equal(nonceReads, 1);
+    await page.unroute(configEndpoint, deny);
 
     await page.locator('#channel').fill('fail-config');
     await page.locator('#save').click();
@@ -597,6 +741,10 @@ async function run() {
     await page.locator('#logout').click();
     await page.waitForURL(url + '/login');
     assert.equal((await page.request.get(url + '/api/v2/status')).status(), 401);
+    await login(page, url, newPassword);
+    await page.route(url + '/api/v2/status', route => route.fulfill({status: 401, body: 'unauthorized'}));
+    await page.locator('#refresh').click();
+    await page.waitForURL(url + '/login');
     assert.deepEqual(unexpected, []);
     assert.deepEqual(errors, []);
     console.log('Browser assertions passed. Artifacts:', artifact);

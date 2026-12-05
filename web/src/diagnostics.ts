@@ -175,7 +175,7 @@ export function renderHealth(data: Diagnostics | undefined, connection: Status |
   const unavailable = !data || data.schemaVersion !== 2 || timeLabel(data.generatedAt) === dashes;
   const age = data?.health?.sample.ageMs ?? data?.ageMs;
   write('sample-age', !data ? '无法读取采样' : age === undefined ?
-    data.health?.phase === 'collecting' || data.freshness === 'COLLECTING' ? '正在采集' : '采样时间未知' :
+    data.health?.phase === 'collecting' || data.freshness === 'COLLECTING' ? '' : '采样时间未知' :
     Math.max(0, Math.floor(age / 1000)) + ' 秒前更新');
   write('system-uptime', unavailable ? undefined : durationLabel(current?.uptimeSeconds));
   for (const id of ['nginx', 'fanout', 'admin']) {

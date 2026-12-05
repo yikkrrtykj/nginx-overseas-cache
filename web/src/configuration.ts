@@ -220,7 +220,10 @@ async function apply(path: 'config' | 'rollback', data: object): Promise<void> {
   notice('operation', '');
   const fields = [...configFields.map(([id])=>id), 'render-token', 'source', 'evidence', 'backup'];
   for (const id of fields) input(id).readOnly = true;
-  try { reportApplied(await mutation<Changed>(path, data)); }
+  try {
+    const result = await mutation<Changed>(path, data);
+    reportApplied(path === 'rollback' ? {...result, message: '回滚完成 · ' + (result.message ?? '配置已恢复')} : result);
+  }
   catch (err) {
     state(element('config-state', HTMLElement), 'error', '应用失败');
     validationLabel('fail', '服务端未确认本次应用。');

@@ -28,6 +28,7 @@ function renderStatus(data: Status | undefined, reason: string, configured?: boo
   renderConnections(data,reason,configured);
 }
 let activePoll: AbortController | undefined;
+let rendererConfigured: boolean | undefined;
 async function poll(): Promise<void> {
   if (activePoll || document.visibilityState === 'hidden') return;
   const attempt = new AbortController();
@@ -44,9 +45,10 @@ async function poll(): Promise<void> {
     if (attempt.signal.aborted) return;
     const connection = status.status === 'fulfilled' ? status.value.status : undefined;
     const diagnostics = system.status === 'fulfilled' ? system.value.diagnostics : undefined;
-    renderStatus(connection, status.status === 'rejected' ? message(status.reason) : '', diagnostics?.rendererConfigured);
+    rendererConfigured = diagnostics?.rendererConfigured ?? rendererConfigured;
+    renderStatus(connection, status.status === 'rejected' ? message(status.reason) : '', rendererConfigured);
     if (traffic.status === 'fulfilled') {
-      renderTraffic(traffic.value.traffic, '', diagnostics?.rendererConfigured);
+      renderTraffic(traffic.value.traffic, '', rendererConfigured);
     } else renderTraffic(undefined, message(traffic.reason));
     renderHealth(diagnostics, connection, status.status === 'rejected' && traffic.status === 'rejected');
   } finally {

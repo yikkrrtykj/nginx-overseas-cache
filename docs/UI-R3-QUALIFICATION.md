@@ -11,7 +11,7 @@ The production design contract is [design.md](../design.md). The approved Native
 | Session and write integrity | Existing product API client | Same-origin fetch, per-session CSRF nonce, never retry an ambiguous write automatically, nonce refresh after forbidden response |
 | Business readiness and connection counters | Overview | `GET status`: local clients, actual upstream connections, active hubs, acknowledgements and saved upstream connections |
 | In-flight connection state | Overview and shared connections | `GET status`: per-group upstream state, handshake state, queue and clients; group identity uses origin, channel, token fingerprint and renderer mode |
-| Connection detail | Shared connections drawer | `GET status`: origin, channel, mode, fingerprint, client counts, state, queue, reconnects, slow disconnects and overflows |
+| Connection detail | Shared connections drawer | `GET status`: origin, channel, mode, fingerprint, client counts, state, queue, reconnects, generation and connection age; aggregate slow disconnects and overflows are on the overview |
 | Access-log sampling | Overview cache panel | `GET traffic`: entries, cache counts, hit ratio, bytes, upstream requests, errors, six real samples, UTC window and truncation state |
 | Core and supporting units | Overview and system diagnostics | `GET diagnostics`: Nginx, Admin, Fanout, Diagnostics, Config Helper, Config Socket and Recovery |
 | Configuration and recovery evidence | System diagnostics | `GET diagnostics`: install and config transactions, Recovery Gate, snapshot integrity and Nginx recovery |
