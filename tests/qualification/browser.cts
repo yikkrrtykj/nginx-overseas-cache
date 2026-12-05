@@ -15,7 +15,17 @@ async function signIn(page: Page, base: string, version: string, password: strin
   await page.waitForURL(base + '/');
 }
 
+async function openArea(page: Page, id: string) {
+  const nav = page.locator('.main-nav a[href="#' + id + '"]');
+  if (await nav.count()) await nav.click();
+}
+async function openAccount(page: Page) {
+  const menu = page.locator('#preferences summary');
+  if (await menu.count()) await menu.click();
+}
+
 async function rotate(page: Page, base: string, currentPassword: string, newPassword: string) {
+  await openAccount(page);
   await page.locator('#password-open').click();
   await page.locator('#current-password').fill(currentPassword);
   await page.locator('#new-password').fill(newPassword);
@@ -41,6 +51,7 @@ async function main() {
       source.search = new URLSearchParams({
         rendererMode: 'onair', channelId: 'qualification', accountId: 'pgs26p', token
       }).toString();
+      await openArea(page, 'configuration');
       await page.locator('#source').fill(source.toString());
       const discovery = page.waitForResponse(response => response.url() === base + '/api/v2/discover');
       await page.locator('#discover').click();
@@ -79,10 +90,13 @@ async function main() {
       assert.ok(Date.parse(system.serverTime) >= Date.parse(system.generatedAt));
       assert.equal((await context.request.get(endpoint + '?path=/etc/shadow')).status(), 400);
       assert.equal((await browser.newContext().then(guest => guest.request.get(endpoint))).status(), 401);
-      await page.locator('#advanced-diagnostics summary').click();
+      await openArea(page, 'diagnostics');
+      const legacy = page.locator('#advanced-diagnostics summary');
+      if (await legacy.count()) await legacy.click();
       await page.locator('#diag-gate').scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.getElementById('diag-gate')?.textContent === '正常');
       await page.screenshot({ path: evidence + '/admin-system-diagnostics.png' });
+      await openArea(page, 'configuration');
       await page.locator('#configuration').scrollIntoViewIfNeeded();
       await page.locator('#channel').fill('browser-qualified-change');
       await page.locator('#save').click();
@@ -93,6 +107,7 @@ async function main() {
       const saved = await context.request.get(base + configPath);
       const after = await saved.json();
       assert.equal((after.config ?? after).channelId, 'browser-qualified-change');
+      await openAccount(page);
       await page.locator('#logout').click();
       await page.waitForURL(base + '/login');
       assert.equal((await context.request.get(base + configPath)).status(), 401);

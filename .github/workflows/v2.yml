@@ -80,6 +80,17 @@ jobs:
       - run: npm --prefix web run typecheck && npm --prefix web run lint && npm --prefix web run build
       - run: npm --prefix web audit --audit-level=high
       - run: node web/node_modules/playwright-core/cli.js install --with-deps chromium
+      - name: Build the exact rc.4 console for the product comparison
+        if: github.event.pull_request.head.ref == 'feat/ui-r2-product-console'
+        env:
+          BASELINE: dca34e4aeb1c4467f46552363dc693fddfba2768
+          BASELINE_TREE: 05eee4ca6f1b0ab54f405ce82a868136fb069039
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/ui-rc4" "$BASELINE"
+          test "$(git -C "$RUNNER_TEMP/ui-rc4" rev-parse 'HEAD^{tree}')" = "$BASELINE_TREE"
+          npm --prefix "$RUNNER_TEMP/ui-rc4/web" ci --ignore-scripts
+          npm --prefix "$RUNNER_TEMP/ui-rc4/web" run build
+          echo "OVERSEAS_RC4_BROWSER_ROOT=$RUNNER_TEMP/ui-rc4" >> "$GITHUB_ENV"
       - run: npm --prefix web run browser
       - uses: actions/upload-artifact@v6
         if: always()

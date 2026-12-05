@@ -9,84 +9,115 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主内容</a>
-<main id="main">
-    <header class="top" id="overview">
-      <div><h1>Overseas Cache</h1><p id="header-build">读取版本…</p></div>
-      <div class="top-actions"><span id="system-badge" class="status" data-tone="loading" role="status">正在采集</span><button id="refresh" type="button" class="quiet" aria-label="刷新运行数据"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh"></use></svg>刷新</button><button id="password-open" class="quiet" type="button">修改密码</button><button id="logout" class="quiet" type="button">退出登录</button></div>
+<header class="top">
+  <a class="brand" href="#overview"><svg aria-hidden="true"><use href="/assets/icons.svg#network"></use></svg>Overseas Cache</a>
+  <nav class="main-nav" aria-label="主导航">
+    <a href="#overview" aria-current="page">运行总览</a>
+    <a href="#configuration">上游配置</a>
+    <a href="#connections">共享连接</a>
+    <a href="#diagnostics">系统诊断</a>
+  </nav>
+  <div class="top-actions">
+    <button id="refresh" type="button" class="quiet" aria-label="刷新运行数据"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh"></use></svg>刷新</button>
+    <details class="preferences" id="preferences">
+      <summary class="quiet">控制台设置</summary>
+      <div class="preferences-menu">
+        <label for="theme">主题</label><select id="theme"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select>
+        <button id="password-open" type="button" class="quiet">修改密码</button>
+        <button id="logout" type="button" class="quiet">退出登录</button>
+      </div>
+    </details>
+  </div>
+</header>
+<main id="main" class="dashboard" tabindex="-1">
+  <div id="console-feedback" class="notice" role="status" hidden></div>
+  <section data-page id="overview" aria-labelledby="overview-title">
+    <header class="page-head">
+      <div><h1 id="overview-title" tabindex="-1">运行总览</h1><p>赛事 H5 包装的现场接入与转发</p></div>
+      <div class="page-status"><span id="system-badge" class="status" data-tone="loading" role="status">正在采集</span><time id="sample-age">正在采集</time></div>
     </header>
-    <div class="dashboard">
-      <section aria-label="连接指标" class="metrics" id="metrics" aria-busy="true">
+    <div id="business-alarm" class="health-alarm" data-tone="degraded" hidden>
+      <p id="business-alarm-text"></p><a href="#connections" class="quiet">查看共享连接</a>
+    </div>
+    <div id="renderer-entry" class="health-alarm" hidden><p>Renderer 尚未配置。</p><a href="#configuration" class="quiet">前往上游配置</a></div>
+    <div id="health-alarm" class="health-alarm" hidden>
+      <p id="health-alarm-text" role="status"></p><button id="show-diagnosis" type="button" class="quiet">查看诊断</button>
+    </div>
+    <section aria-label="连接指标" class="metrics" id="metrics" aria-busy="true">
         <div><span>内网客户端</span><strong id="local-clients">—</strong><small>本机 Fanout</small></div>
         <div><span>海外连接</span><strong id="upstream-connections">—</strong><small>实际 WebSocket</small></div>
         <div><span>活跃共享组</span><strong id="active-groups">—</strong><small>按来源与身份隔离</small></div>
         <div><span>已确认握手</span><strong id="acknowledged">—</strong><small>已发送 join_res</small></div>
-        <div><span>减少的连接</span><strong id="saved">—</strong><small>较每客户端直连估算</small></div>
+        
       </section>
-      <section id="connections" class="panel" aria-labelledby="connections-title">
-        <div class="section-head"><div><h2 id="connections-title">共享连接</h2><p id="connections-description">正在读取 Fanout 状态</p></div><span id="status-badge" class="status" data-tone="loading">读取中</span></div>
-        <div class="table-wrap" tabindex="0" aria-label="共享组列表">
-          <table>
-            <thead><tr><th scope="col">来源 / 频道</th><th scope="col">模式</th><th scope="col">上游状态</th><th scope="col" class="num">已握手 / 客户端</th><th scope="col" class="num">队列</th><th scope="col" class="num">重连</th></tr></thead>
-            <tbody id="groups"><tr><td colspan="6" class="empty">正在读取连接数据…</td></tr></tbody>
-          </table>
+    <div class="overview-grid">
+      <section id="traffic" class="panel" aria-labelledby="traffic-title" tabindex="-1">
+        <div class="section-head"><div><h2 id="traffic-title">缓存与请求</h2><p id="traffic-window">Nginx 访问日志样本</p></div><span class="status" id="traffic-state" data-tone="loading">读取中</span></div>
+        <div class="traffic-layout">
+          <div class="traffic-summary">
+            <dl class="traffic-primary">
+              <div><dt>缓存命中率</dt><dd id="hit-rate">—</dd></div>
+              <div><dt>上游请求</dt><dd id="origin-requests">—</dd></div>
+            </dl>
+            <dl class="traffic-secondary">
+              <div><dt>样本请求</dt><dd id="traffic-requests">—</dd></div>
+              <div><dt>响应量</dt><dd id="response-bytes">—</dd></div>
+              <div><dt>错误请求</dt><dd id="traffic-errors">—</dd></div>
+            </dl>
+          </div>
+          <div id="upstream-trend" class="chart" role="group" aria-label="上游请求趋势，每格五分钟，UTC" hidden></div>
         </div>
+        <div id="cache-counts" class="cache-states"><p class="empty">正在读取访问日志…</p></div>
       </section>
-      <div class="split">
-        <section id="traffic" class="panel" aria-labelledby="traffic-title">
-          <div class="section-head"><div><h2 id="traffic-title">缓存与流量</h2><p id="traffic-window">Nginx 访问日志</p></div><span class="status" id="traffic-state" data-tone="loading">读取中</span></div>
-          <div class="compact-metrics">
-            <div><span>样本请求</span><strong id="traffic-requests">—</strong></div><div><span>命中率</span><strong id="hit-rate">—</strong></div><div><span>响应量</span><strong id="response-bytes">—</strong></div><div><span>上游请求</span><strong id="origin-requests">—</strong></div>
-          </div>
-          <div class="chart" id="upstream-trend" role="group" aria-label="上游请求趋势，最近约三十分钟，每格五分钟" hidden></div>
-          <div id="cache-counts" class="data-list"><p class="empty">正在读取访问日志…</p></div>
-        </section>
-        <section id="diagnostics" class="panel" aria-labelledby="diagnostics-title">
-          <div class="section-head"><h2 id="diagnostics-title">系统健康</h2><time id="sample-age">正在采集</time></div>
-          <div id="health-alarm" class="health-alarm" hidden>
-            <p id="health-alarm-text" role="status"></p>
-            <button id="show-diagnosis" type="button" class="quiet">展开排查</button>
-          </div>
-          <dl class="core-health" id="core-health">
+      <section id="system-health" class="panel" aria-labelledby="system-health-title">
+        <div class="section-head"><h2 id="system-health-title">本机健康</h2><a href="#diagnostics" class="link">系统诊断</a></div>
+        <dl class="core-health" id="core-health">
             <div><dt>Nginx</dt><dd id="health-nginx">—</dd></div>
             <div><dt>Fanout</dt><dd id="health-fanout">—</dd></div>
             <div><dt>Admin</dt><dd id="health-admin">—</dd></div>
           </dl>
-          <div class="volume-health" id="volume-health" tabindex="-1">
+        <div class="volume-health" id="volume-health" tabindex="-1">
             <div><span>缓存卷空间压力</span><strong id="volume-percent">—</strong></div>
             <progress id="volume-meter" max="100" aria-label="缓存卷空间压力"></progress>
             <small id="volume-size">等待容量样本</small>
           </div>
-          <dl class="core-health quality-health" id="diag-quality" tabindex="-1">
+        <p class="health-meta"><span>系统运行 <strong id="system-uptime">—</strong></span><span>Fanout 运行 <strong id="uptime">—</strong></span></p>
+      </section>
+      <section id="connection-summary" class="panel" aria-labelledby="summary-title">
+        <div class="section-head"><div><h2 id="summary-title">共享连接</h2><p id="overview-connection-state">正在读取 Fanout 状态</p></div><a href="#connections" class="link">查看全部</a></div>
+        <ul id="overview-groups" class="overview-groups" aria-label="共享组摘要"></ul>
+      </section>
+      <section id="diag-quality" class="panel" aria-labelledby="quality-title" tabindex="-1">
+        <div class="section-head"><div><h2 id="quality-title">连接质量</h2><p>重连、断开及溢出为本次 Fanout 启动以来累计</p></div></div>
+        <dl class="core-health quality-health" id="diag-quality" tabindex="-1">
             <div><dt>上游重连</dt><dd id="reconnects">—</dd></div>
             <div><dt>慢端断开</dt><dd id="slow-clients">—</dd></div>
             <div><dt>队列溢出</dt><dd id="overflows">—</dd></div>
           </dl>
-          <p class="health-meta"><span>自启动累计</span><span>系统 <strong id="system-uptime">—</strong><span> · </span>Fanout <strong id="uptime">—</strong></span></p>
-          <details id="advanced-diagnostics">
-            <summary><span>高级诊断</span><span id="diag-summary">正在采集</span></summary>
-            <ul id="diag-alerts" class="diagnostic-alerts" aria-label="当前告警" hidden></ul>
-            <dl class="data-list diag-list">
-              <div><dt>安装版本 / Commit</dt><dd id="diag-build">—</dd></div>
-              <div tabindex="-1" id="diag-recovery-gate"><dt>Recovery Gate</dt><dd id="diag-gate">—</dd></div>
-              <div tabindex="-1" id="diag-pending-install"><dt>安装事务</dt><dd id="diag-install">—</dd></div>
-              <div tabindex="-1" id="diag-pending-config"><dt>配置事务</dt><dd id="diag-config">—</dd></div>
-              <div tabindex="-1" id="diag-original-snapshot"><dt>回滚快照</dt><dd id="diag-snapshot">—</dd></div>
-              <div tabindex="-1" id="diag-cache"><dt>缓存卷容量明细</dt><dd id="diag-volume">—</dd></div>
-              <div><dt>采样证据</dt><dd tabindex="-1" id="diag-freshness">正在采集</dd></div>
-              <div tabindex="-1" id="diag-management"><dt>管理入口与回退</dt><dd id="management-state">—</dd></div>
-              <div tabindex="-1" id="diag-recovery"><dt>Nginx 恢复</dt><dd id="recovery-state">—</dd></div>
-              <div><dt>系统维护策略</dt><dd id="maintenance-state">—</dd></div>
-              <div><dt>Go 协程</dt><dd id="goroutines">—</dd></div>
-            </dl>
-            <dl class="data-list diag-list" id="diag-services" tabindex="-1"></dl>
-            <p class="health-meta">完整本机排障可使用 <code>overseas-ops doctor --deep</code></p>
-          </details>
-        </section>
-      </div>
-      <section id="configuration" class="panel" aria-labelledby="config-title">
-        <div class="section-head"><div><h2 id="config-title">上游配置</h2><p>更新主站、CDN 与渲染参数</p></div><span class="status" id="config-state" data-tone="loading">读取中</span></div>
-        <div class="config-grid">
-          <form id="config-form">
+        <dl class="saved-metric"><div><dt>减少的连接</dt><dd id="saved">—</dd><small>当前快照相对客户端直连的估算</small></div></dl>
+      </section>
+    </div>
+  </section>
+  <section data-page id="configuration" aria-labelledby="configuration-title" hidden>
+    <header class="page-head"><div><h1 id="configuration-title" tabindex="-1">上游配置</h1><p>识别赛事网页，确认参数后应用</p></div><span id="config-state" class="status" data-tone="loading" role="status">读取中</span></header>
+    <div class="config-grid">
+      <section class="panel discovery" aria-labelledby="discovery-title">
+        <div class="section-head"><h2 id="discovery-title">网页识别</h2></div>
+        <div class="panel-body"><form id="discover-form">
+              
+              <label>原始网页地址<input id="source" type="password" autocomplete="off" required maxlength="4096" placeholder="https://"></label>
+              <label>F12 资源地址（可选）<input id="evidence" type="password" autocomplete="off" maxlength="4096" placeholder="https://"></label>
+              <button class="quiet" id="discover" type="submit">识别网页</button>
+            </form><div id="discovery-result" aria-live="polite"></div></div>
+      </section>
+      <section class="panel" aria-labelledby="applied-title">
+        <div class="section-head"><h2 id="applied-title">当前已应用</h2><span id="config-completeness" class="status" data-tone="loading">读取中</span></div>
+        <dl id="applied-config" class="data-list panel-body"></dl>
+        <p class="subtle panel-body">Renderer 完整访问地址由赛事网页提供。</p>
+      </section>
+      <section class="panel" aria-labelledby="parameters-title">
+        <div class="section-head"><h2 id="parameters-title">Renderer 参数</h2><span id="config-dirty" class="status" hidden>有未保存修改</span></div>
+        <div class="panel-body"><form id="config-form">
             <label>主站域名<input id="origin" name="originHost" required maxlength="253" spellcheck="false" autocapitalize="off"></label>
             <label>CDN 域名<input id="cdn" name="cdnHost" required maxlength="253" spellcheck="false" autocapitalize="off"></label>
             <div class="form-row">
@@ -95,25 +126,80 @@
             </div>
             <label>Token<input id="render-token" name="token" type="password" autocomplete="new-password" maxlength="512" aria-describedby="token-hint"></label>
             <small id="token-hint">留空保留已配置的 Token</small>
-            <div class="form-actions"><button class="primary" id="save" disabled type="submit">核对并应用</button></div>
+            <div class="form-actions"><button class="quiet" id="validate-config" type="button" disabled>验证参数</button><button class="primary" id="save" disabled type="submit">核对并应用</button></div>
           </form>
-          <div class="discovery">
-            <form id="discover-form">
-              <h3>网页识别</h3>
-              <label>原始网页地址<input id="source" type="password" autocomplete="off" required maxlength="4096" placeholder="https://"></label>
-              <label>F12 资源地址（可选）<input id="evidence" type="password" autocomplete="off" maxlength="4096" placeholder="https://"></label>
-              <button class="quiet" id="discover" type="submit">识别网页</button>
-            </form>
-            <div id="discovery-result" aria-live="polite"></div>
-          </div>
+          <p id="config-validation" class="subtle" role="status">等待验证</p>
+          <button class="quiet" id="retry-config" type="button" hidden>重试读取配置</button><p id="operation" class="notice" role="status" hidden></p>
         </div>
-        <div id="operation" class="notice" role="status" hidden></div>
-        <form id="rollback-form" class="rollback">
-          <label>备份标识<input id="backup" maxlength="120" autocomplete="off" spellcheck="false" placeholder="admin-YYYYMMDDTHHMMSSZ-…"></label>
-          <button type="submit" class="quiet">核对并恢复</button>
+      </section>
+      <section class="panel" aria-labelledby="backups-title">
+        <div class="section-head"><h2 id="backups-title">备份与回滚</h2></div>
+        <div class="panel-body">
+          <p class="subtle">可使用已知备份标识，也可选择本次会话的备份。</p>
+          <ul id="configuration-history" class="history" aria-label="本次会话生成的备份"></ul>
+          <form id="rollback-form" class="rollback">
+          <label>备份标识<input id="backup" required maxlength="120" autocomplete="off" spellcheck="false" placeholder="admin-YYYYMMDDTHHMMSSZ-…"></label>
+          <button type="submit" id="rollback" class="quiet">核对并恢复</button>
         </form>
+        </div>
       </section>
     </div>
+  </section>
+  <section data-page id="connections" aria-labelledby="connections-page-title" hidden>
+    <header class="page-head"><div><h1 id="connections-page-title" tabindex="-1">共享连接</h1><p>查看海外 WebSocket、应用握手与内网客户端</p></div></header>
+    <section id="connection-table" class="panel" aria-labelledby="connections-title">
+        <div class="section-head"><div><h2 id="connections-title">共享连接</h2><p id="connections-description">正在读取 Fanout 状态</p></div><span id="status-badge" class="status" data-tone="loading">读取中</span></div>
+        <div class="filters">
+          <label>搜索共享组<input id="group-search" type="search" autocomplete="off" maxlength="253" placeholder="来源、频道或模式"></label>
+          <label>上游与握手<select id="group-filter">
+            <option value="all">所有状态</option><option value="ready">已完成应用握手</option>
+            <option value="pending">WebSocket 已连接，待握手</option><option value="disconnected">未连接</option>
+          </select></label>
+        </div>
+        <div class="table-wrap" tabindex="0" aria-label="共享组列表">
+          <table>
+            <thead><tr><th scope="col">来源 / 频道</th><th scope="col">模式</th><th scope="col">上游 WebSocket / 应用握手</th><th scope="col" class="num">已握手 / 客户端</th><th scope="col" class="num">队列</th><th scope="col" class="num">重连</th></tr></thead>
+            <tbody id="groups"><tr><td colspan="6" class="empty">正在读取连接数据…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+  </section>
+  <section data-page id="diagnostics" aria-labelledby="diagnostics-title" hidden>
+    <header class="page-head"><div><h1 id="diagnostics-title" tabindex="-1">系统诊断</h1><p>服务、恢复及分项证据</p></div><span id="diag-summary" class="subtle">正在采集</span></header>
+    <section class="panel" id="diagnostic-alerts" aria-labelledby="diagnostic-alerts-title" hidden><div class="section-head"><h2 id="diagnostic-alerts-title">告警与证据</h2></div><ul id="diag-alerts" class="diagnostic-alerts"></ul></section>
+    <section class="panel" aria-labelledby="services-title">
+      <div class="section-head"><h2 id="services-title">服务状态</h2></div>
+      <div id="diag-services" class="service-groups panel-body" tabindex="-1">
+        <div><h3>常驻服务</h3><ul id="diag-core-services" class="service-list"></ul></div>
+        <div><h3>配置及恢复单元</h3><ul id="diag-aux-services" class="service-list"></ul></div>
+      </div>
+    </section>
+    <div class="diagnostic-grid">
+      <section class="panel" aria-labelledby="recovery-title"><div class="section-head"><h2 id="recovery-title">安装、配置与恢复</h2></div>
+        <dl class="data-list panel-body">
+          <div tabindex="-1" id="diag-recovery-gate"><dt>Recovery Gate</dt><dd id="diag-gate">—</dd></div>
+          <div tabindex="-1" id="diag-pending-install"><dt>安装事务</dt><dd id="diag-install">—</dd></div>
+          <div tabindex="-1" id="diag-pending-config"><dt>配置事务</dt><dd id="diag-config">—</dd></div>
+          <div tabindex="-1" id="diag-original-snapshot"><dt>原始快照完整性</dt><dd id="diag-snapshot">—</dd></div>
+          <div tabindex="-1" id="diag-recovery"><dt>Nginx 恢复</dt><dd id="recovery-state">—</dd></div>
+        </dl>
+      </section>
+      <section class="panel" aria-labelledby="management-title" id="diag-management" tabindex="-1"><div class="section-head"><h2 id="management-title">管理入口及安全回退</h2></div><dl id="management-state" class="data-list panel-body"></dl></section>
+      <section class="panel" aria-labelledby="capacity-title" id="diag-cache" tabindex="-1"><div class="section-head"><h2 id="capacity-title">缓存卷容量</h2></div><dl id="diag-volume" class="data-list panel-body"></dl></section>
+      <section class="panel" aria-labelledby="maintenance-title"><div class="section-head"><h2 id="maintenance-title">系统维护策略</h2></div><dl id="maintenance-state" class="data-list panel-body"></dl></section>
+      <section class="panel" aria-labelledby="build-title"><div class="section-head"><h2 id="build-title">版本及采样证据</h2></div>
+        <dl class="data-list panel-body">
+          <div><dt>安装版本 / Commit</dt><dd><span id="diag-build">—</span> <button type="button" id="copy-commit" class="link" hidden>复制完整 SHA</button></dd></div>
+          <div><dt>架构</dt><dd id="diag-architecture">—</dd></div>
+          <div><dt>采样证据</dt><dd tabindex="-1" id="diag-freshness">正在采集</dd></div>
+          <div><dt>采样时间</dt><dd id="diag-observed">—</dd></div>
+          <div><dt>Fanout Go 协程</dt><dd id="goroutines">—</dd></div>
+        </dl>
+        <p id="copy-feedback" class="subtle panel-body" role="status"></p>
+      </section>
+    </div>
+    <p class="subtle">本机深度检查使用 <code>overseas-ops doctor --deep</code></p>
+  </section>
 </main>
 <dialog id="confirm" aria-labelledby="confirm-title"><form method="dialog">
   <h2 id="confirm-title">确认变更</h2><div id="diff" class="data-list"></div>
@@ -125,12 +211,12 @@
     <label>当前密码<input id="current-password" type="password" autocomplete="current-password" required></label>
     <label>新密码<input id="new-password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
     <p class="notice" id="password-error" role="alert" hidden></p>
-    <div class="form-actions"><button class="quiet" id="password-cancel" type="button">取消</button><button class="primary" type="submit">保存密码</button></div>
+    <div class="form-actions"><button class="quiet" id="password-cancel" type="button">取消</button><button id="password-submit" class="primary" type="submit">保存密码</button></div>
   </form>
 </dialog>
-<dialog id="inspector" aria-labelledby="inspector-title"><form method="dialog">
+<dialog class="sheet" id="inspector" aria-labelledby="inspector-title"><form method="dialog">
   <h2 id="inspector-title">连接详情</h2><dl id="group-details" class="data-list"></dl>
-  <div class="form-actions"><button class="quiet">关闭</button></div>
+  <div class="form-actions"><button class="quiet" autofocus>关闭</button></div>
 </form></dialog>
 </body>
 </html>

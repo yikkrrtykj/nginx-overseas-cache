@@ -4,7 +4,7 @@ import type { Diagnostics, Evidence, Health, HealthAlert } from '../web/src/api.
 
 const assert: typeof import('node:assert/strict') = require('node:assert/strict');
 const { spawn } = require('node:child_process') as typeof import('node:child_process');
-const { mkdir, mkdtemp, rm } = require('node:fs/promises') as typeof import('node:fs/promises');
+const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises') as typeof import('node:fs/promises');
 const { tmpdir } = require('node:os') as typeof import('node:os');
 const path = require('node:path') as typeof import('node:path');
 const { chromium } = require('../web/node_modules/playwright-core') as typeof import('../web/node_modules/playwright-core');
@@ -12,7 +12,7 @@ const { chromium } = require('../web/node_modules/playwright-core') as typeof im
 const root = path.resolve(__dirname, '..');
 const artifact = path.resolve(process.env.OVERSEAS_SCREENSHOTS || path.join(root, 'artifacts', 'browser'));
 const executable = process.env.OVERSEAS_BROWSER_EXECUTABLE;
-const sizes = [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [390, 844]] as const;
+const sizes = [[1920, 1080], [1600, 900], [1440, 900], [1366, 768], [1280, 720], [1024, 768], [768, 1024], [390, 844]] as const;
 const oldPassword = 'Local browser fixture password';
 const newPassword = 'Updated browser fixture password';
 
@@ -46,6 +46,12 @@ async function login(page: Page, url: string, password: string) {
   await page.waitForURL(url + '/');
 }
 
+async function navigate(page: Page, id: string) {
+  await page.locator('.main-nav a[href="#' + id + '"]').click();
+  await page.locator('#' + id + ' h1').waitFor({state: 'visible'});
+  assert.equal(await page.locator('.main-nav [aria-current=page]').getAttribute('href'), '#' + id);
+}
+
 async function verifyHealthConsole(page: Page, url: string) {
   const observedAt = new Date().toISOString();
   const sample: Evidence = {state: 'current', ageMs: 5000, observedAt};
@@ -67,6 +73,13 @@ async function verifyHealthConsole(page: Page, url: string) {
   const mismatch = makeAlert('fanout', 'version-mismatch', 'service-fanout');
   const scenarios: { name: string; patch: Partial<Health>; detail?: Partial<Diagnostics>; business?: boolean; open?: boolean }[] = [
     {name: 'normal-idle', patch: {}},
+    {name: 'renderer-unconfigured', patch: {}, detail: {rendererConfigured: false}},
+    {name: 'fanout-unavailable', patch: {state: 'error', alerts: [makeAlert('fanout', 'service-unavailable', 'service-fanout')],
+      services: base.services.map(item => item.id === 'fanout' ? {...item, lifecycle: 'stopped'} : item)}, open: true},
+    {name: 'maintenance-risk', patch: {}, open: true, detail: {maintenance: {
+      observedAt, aptDailyTimer: 'active', aptUpgradeTimer: 'active', periodicUnattendedUpgrade: 'enabled',
+      securityUpdates: 'enabled', serviceRestarts: 'automatic', automaticReboot: 'true', activity: 'active', rebootRequired: 'true',
+    }}},
     {name: 'normal-traffic', patch: {}, business: true},
     {name: 'normal-advanced', patch: {}, open: true},
     {name: 'nginx-unavailable', patch: {state: 'error', alerts: [stopped],
@@ -111,11 +124,11 @@ async function verifyHealthConsole(page: Page, url: string) {
     if (endpoint.endsWith('/traffic')) return route.fulfill({json: {ok: true, traffic: current.business ? {
       state: 'healthy', nginxState: 'healthy', entries: 24, responseBytes: 68000, upstreamRequests: 6, hitResponseBytes: 53000,
       windowFrom: observedAt, windowThrough: observedAt, counts: {HIT: 18, MISS: 6},
-      points: [{time: observedAt, entries: 24, upstreamRequests: 6}],
+      points: Array.from({length: 6}, (_, i) => ({time: new Date(Date.parse(observedAt) - (5 - i) * 300000).toISOString(), entries: i * 2 - (i === 0 ? 0 : 2), upstreamRequests: i > 2 ? i - 2 : 0})),
     } : {state: 'empty', nginxState: 'healthy', entries: 0}}});
     const diagnostics: Diagnostics = {
       schemaVersion: 2, serverTime: observedAt, generatedAt: observedAt, freshness: 'FRESH', architecture: 'amd64',
-      installedVersion: 'v2.0.0-rc.4', installedCommit: 'a'.repeat(40), uptimeSeconds: 900, rendererConfigured: !!current.business,
+      installedVersion: 'v2.0.0-rc.4', installedCommit: 'a'.repeat(40), uptimeSeconds: 900, rendererConfigured: true,
       services: base.services.map(({id}) => ({id, state: 'PASS', active: 'active', observedAt})), checks: [],
       health: {...base, ...current.patch}, ...current.detail,
     };
@@ -125,16 +138,20 @@ async function verifyHealthConsole(page: Page, url: string) {
   try {
     for (const scenario of scenarios) {
       current = scenario;
+      await page.goto(url + '/#overview');
       await page.reload({waitUntil: 'domcontentloaded'});
-      await whenText(page, '#header-build', 'v2.0.0-rc.4');
+      await whenText(page, '#diag-build', 'v2.0.0-rc.4');
       const health = scenario.patch.state ?? 'healthy';
       await whenText(page, '#system-badge', health === 'error' ? '系统异常' : health === 'warning' ? '注意' : '系统正常');
-      assert.equal(await page.locator('#advanced-diagnostics').getAttribute('open'), null);
       assert.equal(await page.locator('#core-health > div').count(), 3);
       assert.equal(await page.locator('#health-alarm').isVisible(), !!scenario.patch.alerts?.length);
-      if (scenario.open) await page.locator('#advanced-diagnostics summary').click();
+      if (scenario.open) await navigate(page, 'diagnostics');
+      if (scenario.name === 'renderer-unconfigured') {
+        await whenText(page, '#cache-counts', '尚未配置');
+        assert.equal(await page.locator('#overview a[href="#configuration"]').count() > 0, true);
+      }
       if (scenario.name === 'normal-idle') {
-        await whenText(page, '#cache-counts', '等待业务接入');
+        await whenText(page, '#cache-counts', '采样窗内暂无请求');
         assert.equal(await page.locator('#reconnects').textContent(), '0');
       }
       if (scenario.business) {
@@ -145,21 +162,23 @@ async function verifyHealthConsole(page: Page, url: string) {
       for (const [width, height] of sizes) {
         await page.setViewportSize({width, height});
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), scenario.name + ' overflow at ' + width);
-        await page.screenshot({path: path.join(artifact, 'rc4-b-' + scenario.name + '-' + width + 'x' + height + '.png'),
+        await page.screenshot({path: path.join(artifact, 'r3-' + scenario.name + '-' + width + 'x' + height + '.png'),
           fullPage: width === 390 || scenario.open === true});
       }
       if (scenario.name === 'nginx-unavailable') {
         await page.locator('#show-diagnosis').focus();
         await page.keyboard.press('Enter');
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'service-nginx');
+        await page.waitForFunction(() => document.activeElement?.id === 'service-nginx');
+        await navigate(page, 'configuration');
         await page.locator('#channel').fill('unsaved-health-fixture');
         await page.locator('#refresh').click();
         await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
         assert.equal(await page.locator('#channel').inputValue(), 'unsaved-health-fixture');
-        assert.notEqual(await page.locator('#advanced-diagnostics').getAttribute('open'), null);
+        assert.ok(await page.locator('#configuration h1').isVisible());
       }
     }
     await page.setViewportSize({width: 1440, height: 900});
+    await navigate(page, 'overview');
     const expired: Evidence = {
       state: 'expired', ageMs: 61000, observedAt: new Date(Date.parse(observedAt) - 61000).toISOString(),
     };
@@ -192,11 +211,12 @@ async function verifyHealthConsole(page: Page, url: string) {
       if (pressure === 75 && evidence === expired) {
         await whenText(page, '#health-alarm-text', '缓存卷 · 数据过期 · 共 2 项');
         await page.locator('#show-diagnosis').click();
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'diag-cache');
+        await page.waitForFunction(() => document.activeElement?.id === 'diag-cache');
         await whenText(page, '#diag-freshness', '采样正常');
         await whenText(page, '#diag-volume', '数据过期');
         await whenText(page, '#diag-alerts', '空间压力偏高 · 上次观测');
-        await page.screenshot({path: path.join(artifact, 'rc4-b-f01-expired-pressure-1440x900.png'), fullPage: true});
+        await page.screenshot({path: path.join(artifact, 'r3-expired-pressure-1440x900.png'), fullPage: true});
+        await navigate(page, 'overview');
       }
     }
     const maintenance: NonNullable<Diagnostics['maintenance']> = {
@@ -218,6 +238,7 @@ async function verifyHealthConsole(page: Page, url: string) {
     assert.doesNotMatch(await page.locator('#maintenance-state').textContent() ?? '', /APT 正在运行/);
 
     // Poll while keyboard focus remains on an advanced service row.
+    await navigate(page, 'diagnostics');
     const fanout = page.locator('#service-fanout');
     await fanout.focus();
     current = scenarios[0]!;
@@ -246,6 +267,7 @@ async function verifyHealthConsole(page: Page, url: string) {
     await page.locator('#refresh').click();
     await whenText(page, '#system-badge', '系统正常');
     await whenText(page, '#maintenance-state', 'APT 正在运行');
+    await navigate(page, 'overview');
     for (const failures of [
       ['status'], ['traffic'], ['diagnostics'], ['status', 'traffic'], ['status', 'diagnostics'], ['traffic', 'diagnostics'],
     ]) {
@@ -261,6 +283,7 @@ async function verifyHealthConsole(page: Page, url: string) {
     failedEndpoints = ['diagnostics', 'traffic', 'status'];
     await page.locator('#refresh').click();
     await whenText(page, '#diag-alerts', '管理 API 不可用');
+    await page.screenshot({path: path.join(artifact, 'r3-api-unavailable-1440x900.png'), fullPage: true});
     failedEndpoints = [];
     current = scenarios[0]!;
     await page.locator('#refresh').click();
@@ -271,15 +294,121 @@ async function verifyHealthConsole(page: Page, url: string) {
   }
 }
 
-async function fixtures(tmp: string) {
-  const exe = path.join(tmp, process.platform === 'win32' ? 'browser.test.exe' : 'browser.test');
+async function verifyLayouts(page: Page, url: string) {
+  const pages = ['overview', 'configuration', 'connections', 'diagnostics'];
+  const selected = new Set([1920, 1440, 1366, 390]);
+  for (const theme of ['dark', 'light']) {
+    await page.locator('#preferences summary').click();
+    await page.locator('#theme').selectOption(theme);
+    await page.locator('#preferences summary').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({width, height});
+      for (const id of pages) {
+        await navigate(page, id);
+        assert.equal(await page.locator('[data-page]:visible').count(), 1);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), theme + ' / ' + id + ' / ' + width);
+        if (selected.has(width)) await page.screenshot({
+          path: path.join(artifact, ['product', id, theme, width + 'x' + height].join('-') + '.png'),
+          fullPage: width === 390 || id === 'diagnostics',
+        });
+      }
+    }
+  }
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  assert.ok(await page.locator('#diagnostics h1').isVisible());
+  await page.locator('#preferences summary').click();
+  await page.locator('#theme').selectOption('system');
+  await page.locator('#preferences summary').click();
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({colorScheme});
+    await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, colorScheme);
+  }
+  await page.locator('#preferences summary').click();
+  await page.locator('#theme').selectOption('dark');
+  await page.locator('#preferences summary').click();
+  await page.goto(url + '/#advanced-diagnostics');
+  assert.ok(await page.locator('#diagnostics h1').isVisible());
+  await navigate(page, 'configuration');
+  await page.goBack();
+  assert.ok(await page.locator('#diagnostics h1').isVisible());
+  await page.goForward();
+  assert.ok(await page.locator('#configuration h1').isVisible());
+  await page.setViewportSize({width: 720, height: 450});
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setPageScaleFactor', {pageScaleFactor: 2});
+  await page.waitForFunction(() => visualViewport?.scale === 2);
+  await session.send('Emulation.setPageScaleFactor', {pageScaleFactor: 1});
+  await session.detach();
+  for (const id of pages) {
+    await navigate(page, id);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '200% equivalent reflow / ' + id);
+  }
+  await page.setViewportSize({width: 1440, height: 900});
+  await navigate(page, 'overview');
+}
+
+async function performanceSample(browser: Browser, url: string, label: string, seconds: number) {
+  const { gzipSync } = require('node:zlib') as typeof import('node:zlib');
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+  const counters: Record<string, {requests: number; responseBytes: number; gzipBytes?: number}> = {};
+  const reads: Promise<void>[] = [];
+  let count = false;
+  page.on('response', response => {
+    const pathname = new URL(response.url()).pathname;
+    if (!count || !(/^\/api\/v2\//.test(pathname) || /^\/assets\/.*\.(js|css)$/.test(pathname))) return;
+    reads.push(response.body().then(bytes => {
+      const record = counters[pathname] ?? {requests: 0, responseBytes: 0};
+      record.requests++;
+      record.responseBytes += bytes.length;
+      if (pathname.startsWith('/assets/')) record.gzipBytes = gzipSync(bytes, {level: 9}).length;
+      counters[pathname] = record;
+    }));
+  });
+  try {
+    await login(page, url, oldPassword);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const t0 = performance.now();
+    count = true;
+    const start = (await cdp.send('Performance.getMetrics')).metrics;
+    await page.reload({waitUntil: 'load'});
+    await whenText(page, '#local-clients', '29');
+    const loadMs = performance.now() - t0;
+    const navigation = await page.evaluate(() => {
+      const entry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+      return {domContentLoadedMs: entry.domContentLoadedEventEnd, firstContentfulPaintMs: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null};
+    });
+    const heaps: number[] = [];
+    for (let second = 0; second < seconds; second += 5) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      const value = (await cdp.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'JSHeapUsedSize')?.value;
+      if (value !== undefined) heaps.push(value);
+      assert.equal(await page.locator('#local-clients').textContent(), '29');
+    }
+    count = false;
+    await Promise.all(reads);
+    const end = (await cdp.send('Performance.getMetrics')).metrics;
+    const task = (metrics: typeof start) => metrics.find(metric => metric.name === 'TaskDuration')?.value ?? 0;
+    const capture = page.locator('#traffic');
+    if (await capture.count()) await capture.screenshot({path: path.join(artifact, 'traffic-' + label + '.png')});
+    else await page.screenshot({path: path.join(artifact, 'traffic-' + label + '.png'), fullPage: true});
+    return {label, seconds, loadMs, ...navigation, rendererTaskMs: (task(end) - task(start)) * 1000, usedJavaScriptHeapBytes: heaps, requestsAndAssets: counters};
+  } finally {
+    await page.close();
+  }
+}
+
+async function fixtures(tmp: string, source = root, name = 'browser') {
+  const exe = path.join(tmp, name + (process.platform === 'win32' ? '.test.exe' : '.test'));
   await new Promise<void>((resolve, reject) => {
-    const build = spawn('go', ['test', '-c', '-o', exe, './internal/admin'], { cwd: root, stdio: 'inherit' });
+    const build = spawn('go', ['test', '-c', '-o', exe, './internal/admin'], { cwd: source, stdio: 'inherit' });
     build.on('error', reject);
     build.on('exit', code => code ? reject(new Error('Fixture build failed')) : resolve());
   });
   return launch(exe, ['-test.run=^TestBrowserFixture$'], {
-    cwd: path.join(root, 'internal/admin'),
+    cwd: path.join(source, 'internal/admin'),
     env: { ...process.env, OVERSEAS_BROWSER_LISTEN: '127.0.0.1:0' },
   });
 }
@@ -290,12 +419,23 @@ async function run() {
   let browser: Browser | undefined;
   let go: ReturnType<typeof launch> | undefined;
   let python: ReturnType<typeof launch> | undefined;
+  let rc4: ReturnType<typeof launch> | undefined;
   try {
     go = await fixtures(tmp);
     const url = await go.ready;
     python = launch(process.env.OVERSEAS_PYTHON || 'python3', ['-B', path.join(__dirname, 'browser_v1.py')], { cwd: root });
     const baseline = await python.ready;
     browser = await chromium.launch({ args: ['--disable-logging'], ...(executable ? { executablePath: executable } : {}) });
+    const rc4Root = process.env.OVERSEAS_RC4_BROWSER_ROOT;
+    if (rc4Root) {
+      rc4 = await fixtures(tmp, rc4Root, 'rc4');
+      const seconds = Number(process.env.OVERSEAS_BROWSER_SAMPLE_SECONDS || 65);
+      const records = [
+        await performanceSample(browser, await rc4.ready, 'rc4', seconds),
+        await performanceSample(browser, url, 'r3', seconds),
+      ];
+      await writeFile(path.join(artifact, 'rc4-vs-r3.json'), JSON.stringify(records, null, 2));
+    }
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const unexpected: string[] = [];
     await page.route('**/*', route => {
@@ -313,10 +453,9 @@ async function run() {
     await page.screenshot({ path: path.join(artifact, 'v2-login.png') });
     await login(page, url, oldPassword);
     await whenText(page, '#local-clients', '29');
-    assert.equal(await page.locator('#advanced-diagnostics').evaluate((el: HTMLDetailsElement) => el.open), false);
-    await page.locator('#advanced-diagnostics summary').click();
-    assert.equal(await page.locator('main > .top').count(), 1);
-    assert.equal(await page.locator('aside, nav').count(), 0);
+    assert.deepEqual(await page.locator('.main-nav a').allTextContents(), ['运行总览', '上游配置', '共享连接', '系统诊断']);
+    assert.equal(await page.locator('#advanced-diagnostics').count(), 0);
+    await verifyLayouts(page, url);
     const observedAt = new Date(Date.now() - 5000).toISOString();
     let diagnostic: Diagnostics = {
       schemaVersion: 2, serverTime: new Date().toISOString(), generatedAt: observedAt,
@@ -392,6 +531,7 @@ async function run() {
     await before.close();
     await verifyHealthConsole(page, url);
     await page.setViewportSize({ width: 1440, height: 900 });
+    await navigate(page, 'connections');
     await page.reload();
     const trigger = page.locator('#groups button').first();
     await trigger.focus();
@@ -401,6 +541,7 @@ async function run() {
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#inspector').isVisible(), false);
 
+    await navigate(page, 'configuration');
     await page.locator('#source').fill('https://origin.example/render?channelId=new-stage&accountId=renderer&token=synthetic-browser-token');
     await page.locator('#discover').click();
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#channel')?.value === 'new-stage');
@@ -426,6 +567,13 @@ async function run() {
     const live = await (await page.request.get(url + '/api/v2/config')).json();
     assert.equal(live.config.channelId, 'new-stage');
 
+    await page.locator('#rollback').click();
+    await page.locator('#confirm button[value=confirm]').click();
+    await whenText(page, '#operation', '回滚');
+    const restored = await (await page.request.get(url + '/api/v2/config')).json();
+    assert.notEqual(restored.config.channelId, 'new-stage');
+
+    await navigate(page, 'overview');
     for (const [mode, tone, value] of [
       ['loading', 'loading', '—'], ['empty', 'healthy', '0'],
       ['stale', 'stale', '—'], ['error', 'error', '—'],
@@ -438,12 +586,14 @@ async function run() {
       await page.screenshot({ path: path.join(artifact, 'v2-' + mode + '.png') });
     }
 
+    await page.locator('#preferences summary').click();
     await page.locator('#password-open').click();
     await page.locator('#current-password').fill(oldPassword);
     await page.locator('#new-password').fill(newPassword);
     await page.locator('#password-form button[type=submit]').click();
     await page.waitForURL(url + '/login');
     await login(page, url, newPassword);
+    await page.locator('#preferences summary').click();
     await page.locator('#logout').click();
     await page.waitForURL(url + '/login');
     assert.equal((await page.request.get(url + '/api/v2/status')).status(), 401);
@@ -454,6 +604,7 @@ async function run() {
     await browser?.close();
     go?.p.kill();
     python?.p.kill();
+    rc4?.p.kill();
     await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
   }
 }
