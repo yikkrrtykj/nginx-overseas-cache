@@ -143,9 +143,10 @@ async function discover(event: SubmitEvent): Promise<void> {
     const result = element('discovery-result', HTMLElement);
     result.replaceChildren(node('p', '正在验证网页与静态资源…', 'notice'));
     try {
+      // The server returns partial results when its 22-second scan budget expires.
       const out = await mutation<{ result: Discovery }>('discover', {
         sourceUrl: input('source').value, evidenceUrl: input('evidence').value,
-      }, AbortSignal.any([abort.signal, AbortSignal.timeout(20000)]));
+      }, AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]));
       if (current === generation) present(out.result);
     } catch (err) {
       if (current === generation) result.replaceChildren(node('p', message(err), 'notice'));

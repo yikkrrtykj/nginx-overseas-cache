@@ -687,9 +687,20 @@ async function run() {
 
     await navigate(page, 'configuration');
     await page.locator('#source').fill('https://origin.example/render?channelId=new-stage&accountId=renderer&token=synthetic-browser-token');
+    const scan = url + '/api/v2/discover';
+    const partialWarning = '扫描时间达到上限，当前结果来自已完成的请求。';
+    await page.route(scan, async route => {
+      const response = await route.fetch();
+      const result = await response.json();
+      result.result.warnings.push(partialWarning);
+      await new Promise(resolve => setTimeout(resolve, 22250));
+      await route.fulfill({response, json: result});
+    }, {times: 1});
     await page.locator('#discover').click();
-    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#channel')?.value === 'new-stage');
+    await whenText(page, '#discovery-result', partialWarning);
+    assert.equal(await page.locator('#channel').inputValue(), 'new-stage');
     assert.equal(await page.locator('#cdn').inputValue(), 'cdn.origin.example');
+    assert.equal(await page.locator('#save').isEnabled(), true);
     await page.locator('#source').fill('https://origin.example/render?channelId=other-stage');
     assert.equal(await page.locator('#save').isDisabled(), true);
     await page.locator('#source').fill('https://origin.example/render?channelId=new-stage&accountId=renderer&token=synthetic-browser-token');
