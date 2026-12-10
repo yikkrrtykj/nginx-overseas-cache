@@ -5,7 +5,7 @@ release=$1
 case $release in 22.04|24.04|26.04) ;; *) exit 2 ;; esac
 scenario=${2:-}
 state=${3:-}
-case "$scenario:$state" in :|fresh:inactive|fresh:failed|upgrade:inactive|upgrade:failed) ;; *) exit 2 ;; esac
+case "$scenario:$state" in :|fresh:inactive|fresh:failed|upgrade:inactive|upgrade:failed|upgrade-rc4:inactive) ;; *) exit 2 ;; esac
 root=$PWD
 ev=$root/artifacts/boot
 mkdir -p "$ev"
@@ -142,6 +142,13 @@ if [[ -z $scenario && $release == 22.04 ]]; then
     cp "$root/tests/qualification/rc4-lan-peer.py" rc4-lan-peer.py
     inputs+=(rc4-network.sh rc4-lan-peer.py)
 fi
+if [[ $scenario == upgrade-rc4 ]]; then
+    cp "$root/rc4.tar.gz" rc4.tar.gz
+    cp "$root/tests/qualification/rc5-upgrade-guest.sh" rc5-upgrade-guest.sh
+    cp "$root/tests/qualification/rc5-upgrade-client.py" rc5-upgrade-client.py
+    cp "$root/tests/qualification/rc5-upgrade-origin.py" rc5-upgrade-origin.py
+    inputs+=(rc4.tar.gz rc5-upgrade-guest.sh rc5-upgrade-client.py rc5-upgrade-origin.py)
+fi
 scp "${opts[@]}" -P 24231 "${inputs[@]}" qualification@127.0.0.1:
 run() {
     local label=${2:-$1}
@@ -153,7 +160,11 @@ run prepare
 run origin
 if [[ -n $scenario ]]; then
     if [[ $release == 22.04 ]]; then run jammy-preparation; fi
-    run "a05-$scenario-$state"
+    if [[ $scenario == upgrade-rc4 ]]; then
+        run rc5-from-rc4
+    else
+        run "a05-$scenario-$state"
+    fi
     exit 0
 fi
 if [[ $release == 22.04 ]]; then

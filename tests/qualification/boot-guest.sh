@@ -97,6 +97,9 @@ a05_check() {
 }
 
 case "$1" in
+rc5-from-rc4)
+    bash ./rc5-upgrade-guest.sh
+    ;;
 a05-fresh-inactive|a05-fresh-failed|a05-upgrade-inactive|a05-upgrade-failed)
     scenario=${action#a05-}
     a05_check "${scenario%-*}" "${scenario##*-}"

@@ -1,0 +1,148 @@
+name: rc.5 isolated qualification
+on:
+  push:
+    branches: ['qualification/v2.0.0-rc.5']
+permissions:
+  contents: read
+  actions: read
+env:
+  PRODUCT_SHA: 2d04265bae20d3e63e4034e605d77753775caddf
+  PRODUCT_TREE: 8404c701300183bbd726510e03d2d91fee2dd9a9
+  CANDIDATE_VERSION: v2.0.0-rc.5
+  RC4_ARCHIVE: d90309de3142b41c00276691f5d2d18d2cee0cc0
+  RC4_ZIP_SHA256: 9dba021f63746f0c80b2ea0263993587adefb1cf849221eedd10770346983d36
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate the isolated harness
+        run: |
+          bash -n tests/qualification/boot.sh
+          bash -n tests/qualification/boot-guest.sh
+          bash -n tests/qualification/rc5-upgrade-guest.sh
+          python3 -m py_compile tests/qualification/rc5-upgrade-client.py tests/qualification/rc5-upgrade-origin.py
+          git rev-parse HEAD 'HEAD^{tree}'
+      - name: Bind the successful main release run and read the exact candidate bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          if ! run=$(gh api "$base/actions/workflows/release-preparation.yml/runs?branch=main&event=workflow_dispatch&head_sha=$PRODUCT_SHA&per_page=100" |
+            jq -er --arg sha "$PRODUCT_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success")] | max_by(.id).id'); then
+            echo 'The exact-HEAD official main release preparation has not succeeded. Dispatch it before rerunning this workflow.' >&2
+            exit 1
+          fi
+          mkdir -p inputs
+          gh api "$base/actions/runs/$run/artifacts?per_page=100" |
+            jq -e --arg sha "$PRODUCT_SHA" --argjson run "$run" '[.artifacts[] | select(.name == "prepared-linux-release" and .expired == false and .workflow_run.head_sha == $sha and .workflow_run.id == $run)] | if length == 1 then .[0] else error("expected one exact-HEAD release artifact") end' > inputs/ARTIFACT.json
+          artifact=$(jq -er .id inputs/ARTIFACT.json)
+          digest=$(jq -er '.digest | sub("^sha256:"; "") | select(test("^[a-f0-9]{64}$"))' inputs/ARTIFACT.json)
+          gh api "$base/actions/artifacts/$artifact/zip" > inputs/release.zip
+          printf '%s  %s\n' "$digest" inputs/release.zip | sha256sum --check --strict
+          gh api -H 'Accept: application/vnd.github.raw+json' "$base/contents/archives/v2.0.0-rc.4/release.zip?ref=$RC4_ARCHIVE" > inputs/rc4-archive.zip
+          printf '%s  %s\n' "$RC4_ZIP_SHA256" inputs/rc4-archive.zip | sha256sum --check --strict
+          unzip -q inputs/release.zip -d dist
+          (cd dist; sha256sum --check --strict SHA256SUMS)
+          for arch in amd64 arm64; do
+            name="nginx-overseas-cache-$CANDIDATE_VERSION-linux-$arch"
+            tar -xOzf "dist/$name.tar.gz" "$name/build.json" | tee "inputs/build-$arch.json"
+            jq -e --arg version "$CANDIDATE_VERSION" --arg sha "$PRODUCT_SHA" --arg tree "$PRODUCT_TREE" --arg arch "$arch" \
+              '.version == $version and .commit == $sha and .tree == $tree and .architecture == $arch' "inputs/build-$arch.json"
+          done
+          {
+            printf 'harness=%s\nharness_tree=%s\nproduct=%s\nproduct_tree=%s\nversion=%s\ncandidate_run=%s\nartifact=%s\nartifact_sha256=%s\n' \
+              "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$PRODUCT_SHA" "$PRODUCT_TREE" "$CANDIDATE_VERSION" "$run" "$artifact" "$digest"
+            sha256sum inputs/release.zip inputs/rc4-archive.zip dist/*.tar.gz
+          } | tee inputs/provenance.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: rc5-verified-inputs
+          path: inputs/
+          if-no-files-found: error
+  startup:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '24.04', '26.04']
+        scenario: [fresh, upgrade]
+        state: [inactive, failed]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: rc5-verified-inputs
+          path: inputs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: matrix.scenario == 'upgrade'
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46948833471'
+          artifact-ids: '15641478998'
+          path: rc3-dist
+      - name: Prepare the checked candidate and disposable guest
+        run: |
+          set -Eeuo pipefail
+          mkdir -p artifacts/boot
+          cp inputs/{ARTIFACT.json,provenance.txt,build-amd64.json,build-arm64.json} artifacts/boot/
+          unzip -q inputs/release.zip -d dist
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring
+      - name: Record the actual A05 upgrade baseline
+        run: printf '%s\n' 'upgrade baseline v2.0.0-rc.3' > artifacts/boot/matrix.txt
+        if: matrix.scenario == 'upgrade'
+      - name: Run PR 18 startup test against the final candidate
+        run: bash tests/qualification/boot.sh '${{ matrix.release }}' '${{ matrix.scenario }}' '${{ matrix.state }}'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: rc5-a05-${{ matrix.release }}-${{ matrix.scenario }}-${{ matrix.state }}
+          path: artifacts/boot/
+          if-no-files-found: error
+  upgrade-rc4:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '24.04', '26.04']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: rc5-verified-inputs
+          path: inputs
+      - name: Prepare the verified rc.4 release and the final candidate
+        run: |
+          set -Eeuo pipefail
+          mkdir -p artifacts/boot
+          cp inputs/{ARTIFACT.json,provenance.txt,build-amd64.json,build-arm64.json} artifacts/boot/
+          unzip -q inputs/release.zip -d dist
+          name=nginx-overseas-cache-v2.0.0-rc.4-linux-amd64
+          unzip -p inputs/rc4-archive.zip "$name.tar.gz" > rc4.tar.gz
+          printf '%s  %s\n' 07c37c9661378e71cd6e4fe3191cf75084ac22afeeb29885c219ae7f6f03363d rc4.tar.gz | sha256sum --check --strict
+          tar -xOzf rc4.tar.gz "$name/build.json" | tee artifacts/boot/rc4-build.json
+          jq -e '.version == "v2.0.0-rc.4" and .commit == "dca34e4aeb1c4467f46552363dc693fddfba2768" and .tree == "05eee4ca6f1b0ab54f405ce82a868136fb069039" and .architecture == "amd64"' artifacts/boot/rc4-build.json
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring
+      - name: Run the direct rc.4 upgrade and failure restoration in a disposable guest
+        run: bash tests/qualification/boot.sh '${{ matrix.release }}' upgrade-rc4 inactive
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: rc4-to-rc5-${{ matrix.release }}
+          path: artifacts/boot/
+          if-no-files-found: error
