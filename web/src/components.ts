@@ -20,7 +20,9 @@ export function node<K extends keyof HTMLElementTagNameMap>(
 }
 
 export function write(id: string, value: string | number | undefined): void {
-  element(id, HTMLElement).textContent = value === undefined ? '—' : String(value);
+  const el = element(id, HTMLElement);
+  const text = value === undefined ? '—' : String(value);
+  if (el.textContent !== text) el.textContent = text;
 }
 const labels: Record<State, string> = {
   loading: '读取中', healthy: '正常', degraded: '降级', unknown: '未知',

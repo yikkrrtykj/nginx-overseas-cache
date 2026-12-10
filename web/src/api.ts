@@ -166,12 +166,12 @@ export async function request<T extends object>(
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin', cache: 'no-store',
   });
+  if (response.status === 401 && path !== 'login') location.replace('/login');
   let reply: T & Reply;
   try { reply = await response.json() as T & Reply; }
   catch { throw new RequestError('服务响应不可用', response.status); }
   if (reply.csrfToken) nonce = reply.csrfToken;
   if (!response.ok || !reply.ok) {
-    if (response.status === 401 && path !== 'login') location.assign('/login');
     throw new RequestError(reply.message ?? '请求失败', response.status);
   }
   return reply;
