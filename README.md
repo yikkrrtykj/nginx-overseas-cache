@@ -2,13 +2,18 @@
 
 为可信赛事内网提供 Renderer 入口。Nginx 做 HTTPS 源站转发、静态缓存和域名改写。Go Fanout 按来源、Token、频道和渲染模式共享 WebSocket。Go Admin 提供连接、流量、系统诊断、上游配置和配置回滚。
 
-**当前工程候选** [v2.0.0-rc.4](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4) 已完成隔离工程验收，等待 Owner VM 与现场验收。**PRODUCTION HOLD**。
+**当前工程候选** [v2.0.0-rc.5](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5) 已通过隔离工程验收，等待 Owner VMware 与现场签核。**PRODUCTION HOLD**。
 
-产品构建 Commit 为 `dca34e4aeb1c4467f46552363dc693fddfba2768`，Tree 为 `05eee4ca6f1b0ab54f405ce82a868136fb069039`。归档 Commit 为 `d90309de3142b41c00276691f5d2d18d2cee0cc0`。本页来自独立文档提交。
+产品合并提交为 `2d04265bae20d3e63e4034e605d77753775caddf`，Tree 为 `8404c701300183bbd726510e03d2d91fee2dd9a9`，永久归档提交为 `bd41fcbf55fa0da99cb2748d84558eebbd656580`。README 由合并后的独立文档提交更新，产品包由上述产品合并提交构建。
 
-[永久下载 release.zip](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/release.zip) · [归档记录](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/ARCHIVE.md) · [标准 CI](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47173830807) · [恢复专项](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47187977998) · [原生发布验证](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47188038098) · [A05 启动矩阵 12/12](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47289980142)
+| 下载 | SHA-256 |
+|---|---|
+| [release.zip](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/release.zip) | `c3f06a6e48d029ac7af9e6863cbd7ca5c857366583e6d8a717ca724610eb14f7` |
+| [Linux amd64](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/nginx-overseas-cache-v2.0.0-rc.5-linux-amd64.tar.gz) | `0f5379a7fa60f4b4ceb9d2a46b9379ff99aadd7f08d23bfc9d4762f18994c56b` |
+| [Linux arm64](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/nginx-overseas-cache-v2.0.0-rc.5-linux-arm64.tar.gz) | `249f38bce3a59458d7bfe846b313a1bd079d8053c57c467dad0c5794f5387747` |
 
-[历史 rc.3 下载与回退参考](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d1ce5efda2e064494cfe6e22c6128c4ed28a3689/archives/v2.0.0-rc.3) · [现场验收 #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13)
+[主线工程 17/17](https://github.com/yikkrrtykj/nginx-overseas-cache/blob/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/CI.json) · [A05 启动矩阵 12/12 和三档 rc.4 直升](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000) · [Owner 验收 #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13) · [历史 rc.4 归档](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4) · [历史 rc.3 归档](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d1ce5efda2e064494cfe6e22c6128c4ed28a3689/archives/v2.0.0-rc.3)
+
 
 | Ubuntu | 架构 | Nginx | 支持状态 |
 |---|---|---|---|
@@ -25,50 +30,74 @@
 
 ## 安装与升级
 
-以下命令用于经授权的 Owner 测试机。先执行下载校验，再在同一个 Bash 会话选择升级或全新安装。保留解包目录供复验和恢复使用。
+以下命令用于获批的 Owner 测试机。升级前建立 VMware 快照，暂停配置操作。已满足 Nginx 1.19.3、模块和现有配置要求时，可直接从 rc.4 升级。先确认 `curl`、`tar` 和 `sha256sum` 可用。
 
-### 下载和校验
+### 从 rc.4 直接升级
 
-```bash
-set -euo pipefail
-if ! command -v curl >/dev/null || ! command -v unzip >/dev/null; then
-  sudo apt-get update
-  sudo apt-get install -y --no-install-recommends ca-certificates curl unzip
-fi
-version=v2.0.0-rc.4
-case "$(dpkg --print-architecture)" in
-  amd64) arch=amd64 ;;
-  arm64) arch=arm64 ;;
-  *) echo "Unsupported architecture" >&2; exit 1 ;;
-esac
-work_dir=$(mktemp -d "$PWD/overseas-cache-rc4.XXXXXX")
-cd "$work_dir"
-curl --fail --silent --show-error --location --retry 3 \
-  --output release.zip 'https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/release.zip'
-printf '%s  %s\n' '9dba021f63746f0c80b2ea0263993587adefb1cf849221eedd10770346983d36' release.zip | sha256sum --check --strict
-unzip -q release.zip
-sha256sum --check --strict SHA256SUMS
-archive="nginx-overseas-cache-$version-linux-$arch.tar.gz"
-tar -xzf "$archive"
-cd "${archive%.tar.gz}"
-```
-
-### rc.3 升级至 rc.4
-
-在现有 Ubuntu 22.04 VMware 创建升级前快照。已满足 Nginx 1.19.3、模块及配置要求的系统可直接继续。原配置、管理密码记录、TLS、ACL 和缓存随升级保留。安装器通过 `install` 识别现有 V2 并走升级事务。
+以下命令在 Bash 子 shell 内执行。下载、Preflight 或升级命令失败时，当前 SSH 会话仍可用于诊断。请保留下载包和解包目录。
 
 ```bash
-sudo ./bin/overseas-ops preflight --archive "../$archive" --checksums ../SHA256SUMS
-sudo bash scripts/install-admin.sh install
-sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep
-sudo nginx -t
-systemctl is-active nginx overseas-cache-admin.service \
-  ws-fanout.service overseas-cache-diagnostics.service
+(
+  set -euo pipefail
+  sudo -v
+  apt_is_idle() {
+    if systemctl is-active --quiet apt-daily.service apt-daily-upgrade.service; then
+      echo 'APT 正在运行，等待完成后再升级' >&2
+      exit 1
+    fi
+    locks=$(sudo lslocks --noheadings --notruncate --output PATH)
+    if grep -Eq '/var/lib/dpkg/lock(-frontend)?$|/var/lib/apt/lists/lock$|/var/cache/apt/archives/lock$' <<<"$locks"; then
+      echo 'APT 或 dpkg 持有锁，等待完成后再升级' >&2
+      exit 1
+    fi
+  }
+  apt_is_idle
+  sudo nginx -v
+  case "$(dpkg --print-architecture)" in
+    amd64) arch=amd64; sha=0f5379a7fa60f4b4ceb9d2a46b9379ff99aadd7f08d23bfc9d4762f18994c56b ;;
+    arm64) arch=arm64; sha=249f38bce3a59458d7bfe846b313a1bd079d8053c57c467dad0c5794f5387747 ;;
+    *) echo 'Unsupported architecture' >&2; exit 1 ;;
+  esac
+  work_dir=$(mktemp -d "$PWD/overseas-cache-rc5.XXXXXX")
+  cd "$work_dir"
+  pkg="nginx-overseas-cache-v2.0.0-rc.5-linux-$arch"
+  curl --fail --silent --show-error --location --retry 3 \
+    --output "$pkg.tar.gz" "https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/$pkg.tar.gz"
+  printf '%s  %s\n' "$sha" "$pkg.tar.gz" > SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
+  tar -xzf "$pkg.tar.gz"
+  cd "$pkg"
+  printf '解包目录 %s\n' "$PWD"
+  cat build.json
+  sudo ./bin/overseas-ops preflight --archive "../$pkg.tar.gz" --checksums ../SHA256SUMS
+  read -r -p '复核 Preflight 警告后，输入 rc5 继续升级：' go_ahead
+  [[ "$go_ahead" == rc5 ]]
+  apt_is_idle
+  sudo bash scripts/install-admin.sh install
+  sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep
+  sudo nginx -t
+  systemctl is-active nginx overseas-cache-admin.service \
+    ws-fanout.service overseas-cache-diagnostics.service
+)
 ```
 
-用安装器打印的原管理地址登录，核对安装及运行版本、配置、缓存流量和诊断状态。检查 Renderer 入口、WSS 接收及 Nginx 回源。需要恢复到本次升级前的精确 rc.3 环境时，使用升级前 VMware 快照。
+用安装器打印的原管理地址和原密码登录。核对 Renderer 配置、TLS、ACL 和缓存，实际检查 H5 与 WSS。恢复到升级前的精确 rc.4 环境使用升级前 VMware 快照。
 
 ### 全新安装
+
+从上表下载对应架构包，在单独目录中使用表中固定 SHA-256 校验，再解包。示例为 amd64。arm64 使用对应的文件名和摘要。
+
+```bash
+(
+  set -euo pipefail
+  archive=nginx-overseas-cache-v2.0.0-rc.5-linux-amd64.tar.gz
+  curl -fLsS --retry 3 -o "$archive" "https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/$archive"
+  printf '%s  %s\n' '0f5379a7fa60f4b4ceb9d2a46b9379ff99aadd7f08d23bfc9d4762f18994c56b' "$archive" > SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
+  tar -xzf "$archive"
+)
+cd nginx-overseas-cache-v2.0.0-rc.5-linux-amd64
+```
 
 Ubuntu 24.04 和 26.04 的干净系统可安装发行版 Nginx。包要求 Nginx 1.19.3 或更高版本。
 
@@ -91,10 +120,11 @@ bash scripts/prepare-nginx.sh --plan
 sudo bash scripts/prepare-nginx.sh --apply
 ```
 
-依赖满足后执行 Preflight 和安装，并按交互提示设置初始管理密码。
+确认 APT 和 dpkg 均已停止当前工作后，再执行 Preflight 和安装。按交互提示设置初始管理密码。
 
 ```bash
-sudo ./bin/overseas-ops preflight --archive "../$archive" --checksums ../SHA256SUMS
+archive="${PWD##*/}.tar.gz"
+sudo ./bin/overseas-ops preflight --archive "../$archive" --checksums ../SHA256SUMS &&
 sudo bash scripts/install-admin.sh install
 sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep
 sudo nginx -t
@@ -108,19 +138,21 @@ systemctl is-active nginx overseas-cache-admin.service \
 
 ### Owner 复验与恢复
 
-从批准的管理网络验证登录、配置读取、诊断采样、Renderer 和 WSS 实际数据，再核对来自其他网段的访问边界。发生中断时由 Recovery Gate 回放事务。需要同次开机恢复时，从已校验包目录运行 `sudo bash scripts/install-admin.sh recover`，随后重新运行 Doctor。升级失败的自动恢复使用本次升级前的事务快照。安装器的 `rollback` 恢复首次安装 V2 前的原始快照。完整的 rc.3 测试机回退依赖升级前的 VMware 快照。
+从批准的管理网络验证登录、配置读取、诊断采样、Renderer 和 WSS 实际数据，再核对来自其他网段的访问边界。发生中断时由 Recovery Gate 回放事务。需要同次开机恢复时，从已校验包目录运行 `sudo bash scripts/install-admin.sh recover`，随后重新运行 Doctor。升级失败的自动恢复使用本次升级前的事务快照。安装器的 `rollback` 恢复首次安装 V2 前的原始快照。恢复到本次升级前的 rc.4 使用升级前的 VMware 快照。网页内的配置回滚只恢复已备份的上游配置。
 
 ### 赛事维护
 
-Preflight、Doctor 和控制台高级诊断只读显示 APT、needrestart 和待重启状态。自动安全更新开启只提示部署风险。赛事前在维护窗口安装安全补丁，完成所需重启和业务验收，经管理员授权后才暂停自动更新。比赛结束后恢复原策略并安排补丁。隔离实验已验证受控 systemd 批量重启，实际 APT 软件包升级触发链仍待单独验收。
+Preflight、Doctor 和控制台系统诊断只读显示 APT、needrestart 和待重启状态。自动安全更新开启只提示部署风险。赛事前在维护窗口安装安全补丁，完成所需重启和业务验收，经管理员授权后才暂停自动更新。比赛结束后恢复原策略并安排补丁。隔离实验已验证受控 systemd 批量重启，实际 APT 软件包升级触发链仍待单独验收。
 
 [赛事维护流程](docs/DEPLOYMENT.md#event-maintenance) · [现场验收清单](docs/PREPRODUCTION-SITE-CHECKLIST.md)
 
 ## 控制台
 
-以下是实际 rc.4 产品界面，使用合成数据。查看 [移动端](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/screenshots/rc4-b-normal-traffic-390x844.png)、[维护策略摘要](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/screenshots/rc4-b-maintenance-summary-1440x900.png)和[完整截图](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/screenshots)。
+正式控制台采用 Native TypeScript 和 Neutral 深浅主题。四个页面依次为运行总览、上游配置、共享连接和系统诊断。缓存与请求统计来自有限访问日志采样，显示 UTC 时间窗与截取状态。
 
-![rc.4 控制台桌面截图](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/screenshots/rc4-b-normal-traffic-1440x900.png)
+以下截图由正式 rc.5 候选包中的 Admin 提供界面及认证资源，业务与故障状态使用隔离合成数据。[登录](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/screenshots/rc5-login-1440x900.png) · [浅色总览](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/screenshots/product-overview-light-1440x900.png) · [移动端](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/screenshots/r3-normal-traffic-390x844.png) · [完整截图](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/screenshots)。
+
+![rc.5 深色运行总览及缓存请求](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/screenshots/r3-normal-traffic-1440x900.png)
 
 ## 构建和长期归档
 
@@ -134,7 +166,7 @@ go test ./...
 go vet ./...
 ```
 
-运行 `node web/node_modules/playwright-core/cli.js install chromium` 及 `npm --prefix web run browser` 可在 `artifacts/browser/` 生成截图。使用 `bash scripts/build-release.sh v2.0.0-rc.4` 从本页所列产品提交的独立检出重建发布包。旧版从 [固定 Git 基线](docs/RELEASE.md#rebuilding-historical-fixtures) 重建，再与候选归档记录核对。
+运行 `node web/node_modules/playwright-core/cli.js install chromium` 及 `npm --prefix web run browser` 可在 `artifacts/browser/` 生成截图。使用 `bash scripts/build-release.sh v2.0.0-rc.5` 从本页所列产品提交的独立检出重建发布包。旧版从 [固定 Git 基线](docs/RELEASE.md#rebuilding-historical-fixtures) 重建，再与候选归档记录核对。
 
 - [架构与权限](docs/ARCHITECTURE.md) · [API](docs/API.md) · [安全边界](docs/SECURITY.md) · [界面规范](design.md)
-- [rc.4 健康和控制台验收](docs/RC4-B-QUALIFICATION.md) · [rc.3 工具链审计与回归范围](docs/RC3-QUALIFICATION.md) · [Renderer 验收](docs/RENDERER-ACCEPTANCE.md) · [历史基线](docs/LEGACY-RETIREMENT.md) · [现场清单](docs/PREPRODUCTION-SITE-CHECKLIST.md)
+- [控制台功能与 API 保留矩阵](docs/UI-R3-QUALIFICATION.md) · [rc.4 健康和控制台验收](docs/RC4-B-QUALIFICATION.md) · [rc.3 工具链审计与回归范围](docs/RC3-QUALIFICATION.md) · [Renderer 验收](docs/RENDERER-ACCEPTANCE.md) · [历史基线](docs/LEGACY-RETIREMENT.md) · [现场清单](docs/PREPRODUCTION-SITE-CHECKLIST.md)
