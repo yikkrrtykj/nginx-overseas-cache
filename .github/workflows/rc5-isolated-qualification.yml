@@ -9,6 +9,9 @@ env:
   PRODUCT_SHA: 2d04265bae20d3e63e4034e605d77753775caddf
   PRODUCT_TREE: 8404c701300183bbd726510e03d2d91fee2dd9a9
   CANDIDATE_VERSION: v2.0.0-rc.5
+  RC5_RUN: '48737935143'
+  RC5_ARTIFACT: '16497487024'
+  RC5_ZIP_SHA256: c3f06a6e48d029ac7af9e6863cbd7ca5c857366583e6d8a717ca724610eb14f7
   RC4_ARCHIVE: d90309de3142b41c00276691f5d2d18d2cee0cc0
   RC4_ZIP_SHA256: 9dba021f63746f0c80b2ea0263993587adefb1cf849221eedd10770346983d36
 jobs:
@@ -31,19 +34,20 @@ jobs:
         run: |
           set -Eeuo pipefail
           base="repos/$GITHUB_REPOSITORY"
-          if ! run=$(gh api "$base/actions/workflows/release-preparation.yml/runs?branch=main&event=workflow_dispatch&head_sha=$PRODUCT_SHA&per_page=100" |
-            jq -er --arg sha "$PRODUCT_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success")] | max_by(.id).id'); then
-            echo 'The exact-HEAD official main release preparation has not succeeded. Dispatch it before rerunning this workflow.' >&2
-            exit 1
-          fi
+          run="$RC5_RUN"
+          gh api "$base/actions/runs/$run" |
+            jq -e --arg sha "$PRODUCT_SHA" '.head_sha == $sha and .head_branch == "main" and .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success"' >/dev/null
           mkdir -p inputs
           gh api "$base/actions/runs/$run/artifacts?per_page=100" |
             jq -e --arg sha "$PRODUCT_SHA" --argjson run "$run" '[.artifacts[] | select(.name == "prepared-linux-release" and .expired == false and .workflow_run.head_sha == $sha and .workflow_run.id == $run)] | if length == 1 then .[0] else error("expected one exact-HEAD release artifact") end' > inputs/ARTIFACT.json
           artifact=$(jq -er .id inputs/ARTIFACT.json)
           digest=$(jq -er '.digest | sub("^sha256:"; "") | select(test("^[a-f0-9]{64}$"))' inputs/ARTIFACT.json)
+          test "$artifact" = "$RC5_ARTIFACT"
+          test "$digest" = "$RC5_ZIP_SHA256"
           gh api "$base/actions/artifacts/$artifact/zip" > inputs/release.zip
           printf '%s  %s\n' "$digest" inputs/release.zip | sha256sum --check --strict
-          gh api -H 'Accept: application/vnd.github.raw+json' "$base/contents/archives/v2.0.0-rc.4/release.zip?ref=$RC4_ARCHIVE" > inputs/rc4-archive.zip
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 120 \
+            --output inputs/rc4-archive.zip "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$RC4_ARCHIVE/archives/v2.0.0-rc.4/release.zip"
           printf '%s  %s\n' "$RC4_ZIP_SHA256" inputs/rc4-archive.zip | sha256sum --check --strict
           unzip -q inputs/release.zip -d dist
           (cd dist; sha256sum --check --strict SHA256SUMS)
