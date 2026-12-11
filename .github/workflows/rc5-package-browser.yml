@@ -1,0 +1,75 @@
+name: rc.5 packaged Admin screenshots
+on:
+  push:
+    branches: ['qualification/v2.0.0-rc.5-browser']
+    paths: ['.github/workflows/rc5-package-browser.yml', 'tests/rc5-package-browser.cts']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      PRODUCT: 2d04265bae20d3e63e4034e605d77753775caddf
+      TREE: 8404c701300183bbd726510e03d2d91fee2dd9a9
+      RELEASE_RUN: '48737935143'
+      CANDIDATE_ID: '16497487024'
+      ZIP_SHA: c3f06a6e48d029ac7af9e6863cbd7ca5c857366583e6d8a717ca724610eb14f7
+      AMD64_SHA: 0f5379a7fa60f4b4ceb9d2a46b9379ff99aadd7f08d23bfc9d4762f18994c56b
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Bind the original candidate artifact and confirm package bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse "$PRODUCT^{tree}")" = "$TREE"
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/artifacts?per_page=100" |
+            jq -e --argjson id "$CANDIDATE_ID" --arg sha "$PRODUCT" --arg digest "sha256:$ZIP_SHA" \
+              '.artifacts[] | select(.id == $id and .workflow_run.head_sha == $sha and .digest == $digest and .expired == false)' > evidence/ARTIFACT.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ID/zip" > "$RUNNER_TEMP/release.zip"
+          printf '%s  %s\n' "$ZIP_SHA" "$RUNNER_TEMP/release.zip" | sha256sum --check --strict
+          name=nginx-overseas-cache-v2.0.0-rc.5-linux-amd64
+          unzip -p "$RUNNER_TEMP/release.zip" "$name.tar.gz" > "$RUNNER_TEMP/candidate.tar.gz"
+          printf '%s  %s\n' "$AMD64_SHA" "$RUNNER_TEMP/candidate.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/candidate.tar.gz" -C "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP/$name/build.json" evidence/build-amd64.json
+          jq -e --arg sha "$PRODUCT" --arg tree "$TREE" \
+            '.version == "v2.0.0-rc.5" and .commit == $sha and .tree == $tree and .architecture == "amd64"' evidence/build-amd64.json
+          printf 'candidate=%s\nzip_sha256=%s\namd64_sha256=%s\n' "$CANDIDATE_ID" "$ZIP_SHA" "$AMD64_SHA" > evidence/provenance.txt
+      - name: Install test-only Chromium dependencies
+        run: |
+          npm --prefix web ci --ignore-scripts
+          node web/node_modules/playwright-core/cli.js install --with-deps chromium
+      - name: Capture the real packaged Admin with isolated synthetic data
+        run: |
+          set -Eeuo pipefail
+          tmp=$(mktemp -d)
+          export OVERSEAS_ADMIN_PASSWORD_FILE="$tmp/admin-password.json"
+          export OVERSEAS_ADMIN_ALLOWED_NETWORKS=127.0.0.1/32
+          export OVERSEAS_CONFIG_SOCKET="$tmp/no-helper.sock"
+          export OVERSEAS_FANOUT_STATUS="$tmp/no-status.json"
+          export OVERSEAS_TRAFFIC_LOG="$tmp/no-traffic.log"
+          export OVERSEAS_SCREENSHOTS="$PWD/evidence"
+          binary="$RUNNER_TEMP/nginx-overseas-cache-v2.0.0-rc.5-linux-amd64/bin/overseas-admin"
+          test "$("$binary" --version 2>&1)" = v2.0.0-rc.5
+          printf '%s' 'Local browser fixture password' | "$binary" --init-password-file "$OVERSEAS_ADMIN_PASSWORD_FILE"
+          "$binary" --host 127.0.0.1 --port 23000 > evidence/admin.log 2>&1 &
+          admin_pid=$!
+          trap 'kill "$admin_pid" 2>/dev/null || true' EXIT
+          curl --retry 10 --retry-delay 1 --retry-connrefused --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:23000/login > /dev/null
+          node tests/rc5-package-browser.cts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: rc5-package-browser
+          path: evidence/
+          if-no-files-found: error
