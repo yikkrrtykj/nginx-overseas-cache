@@ -1,0 +1,247 @@
+name: Preserve merged rc.5 archive
+on:
+  push:
+    branches: [codex/archive-v2-rc5-merged]
+    paths: ['.github/workflows/archive-merged-v2-rc5.yml']
+permissions: {}
+jobs:
+  archive:
+    if: github.repository == 'yikkrrtykj/nginx-overseas-cache' && github.ref == 'refs/heads/codex/archive-v2-rc5-merged'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      PRODUCT: '2d04265bae20d3e63e4034e605d77753775caddf'
+      TREE: '8404c701300183bbd726510e03d2d91fee2dd9a9'
+      PR_HEAD: '569ab716d724c079daa6bad745f03c07db04d335'
+      PR_BASE: 'fef0eac8a94451ca286924b15bf299f03f4d38b9'
+      STANDARD_RUN: '48535549677'
+      RECOVERY_RUN: '48737668218'
+      RELEASE_RUN: '48737935143'
+      A05_RUN: '48739570000'
+      A05_HARNESS: '940ef96fdf6a08145723ac797a967cfa3d95ed3d'
+      A05_TREE: 'b7180f481cd4097169261d0b8f3c3973f450e356'
+      ASSET_ID: '16497487024'
+      ZIP_SHA: 'c3f06a6e48d029ac7af9e6863cbd7ca5c857366583e6d8a717ca724610eb14f7'
+      AMD64_SHA: '0f5379a7fa60f4b4ceb9d2a46b9379ff99aadd7f08d23bfc9d4762f18994c56b'
+      ARM64_SHA: '249f38bce3a59458d7bfe846b313a1bd079d8053c57c467dad0c5794f5387747'
+      SCREEN_ASSET: '16496794758'
+      SCREEN_SHA: '99a8355213c690e3356116c8e19aac484d585c07f7b8800b948114c77d97f71a'
+      SCREEN_RUN: '48738714987'
+      SCREEN_HARNESS: 'bec707a018c776fbfd4c60051b049d214311a252'
+      SCREEN_TREE: '9b1e4a03eda4595d2e6e13fceea878c543e212f5'
+      PERF_RUN: '48522893468'
+      PERF_ASSET: '16393547317'
+      PERF_SHA: 'f01e2d0eb9cb18095ff1a6113bd6bfdede1654b2353c5696bf19ef5dc8c09cf2'
+      RC4_ARCHIVE: 'd90309de3142b41c00276691f5d2d18d2cee0cc0'
+      RC4_ZIP_SHA: '9dba021f63746f0c80b2ea0263993587adefb1cf849221eedd10770346983d36'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT }}
+          fetch-depth: 0
+      - name: Verify and archive the exact merged product
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git show -s --format=%P HEAD)" = "$PR_BASE $PR_HEAD"
+          branch=archive/v2.0.0-rc.5
+          test -z "$(git ls-remote origin "refs/heads/$branch")"
+          path=archives/v2.0.0-rc.5
+          mkdir -p "$path"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/artifacts" --jq ".artifacts[] | select(.id == $ASSET_ID)" > "$path/ARTIFACT.json"
+          jq -e --arg h "$PRODUCT" --arg d "sha256:$ZIP_SHA" '.name=="prepared-linux-release" and (.expired|not) and .workflow_run.head_sha==$h and .digest==$d' "$path/ARTIFACT.json" >/dev/null
+          curl --fail --location --silent --show-error --retry 3 --max-time 120 --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --output "$path/release.zip" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ASSET_ID/zip"
+          printf '%s  %s\n' "$ZIP_SHA" "$path/release.zip" | sha256sum --check --strict
+          python3 - "$path" <<'PY'
+          import pathlib, shutil, sys, zipfile
+          path = pathlib.Path(sys.argv[1])
+          tarballs = [f"nginx-overseas-cache-v2.0.0-rc.5-linux-{arch}.tar.gz" for arch in ("amd64", "arm64")]
+          names = ["SHA256SUMS", "RELEASE-NOTES.md", *tarballs]
+          with zipfile.ZipFile(path / "release.zip") as archive:
+              assert set(archive.namelist()) == set(names) and len(archive.infolist()) == len(names)
+              for name in names:
+                  destination = "RELEASE-SHA256SUMS" if name == "SHA256SUMS" else name
+                  with archive.open(name) as source, (path / destination).open("xb") as output:
+                      shutil.copyfileobj(source, output)
+          PY
+          (
+            cd "$path"
+            sha256sum --check --strict RELEASE-SHA256SUMS
+            for arch in amd64 arm64; do
+              label="nginx-overseas-cache-v2.0.0-rc.5-linux-$arch"
+              tar -xOzf "$label.tar.gz" "$label/build.json" > "build-$arch.json"
+              jq -e --arg c "$PRODUCT" --arg t "$TREE" --arg a "$arch" '.commit==$c and .tree==$t and .architecture==$a and .version=="v2.0.0-rc.5"' "build-$arch.json" >/dev/null
+            done
+            printf '%s  %s\n' "$AMD64_SHA" nginx-overseas-cache-v2.0.0-rc.5-linux-amd64.tar.gz "$ARM64_SHA" nginx-overseas-cache-v2.0.0-rc.5-linux-arm64.tar.gz | sha256sum --check --strict
+          )
+          git archive --format=tar "$PRODUCT" docs/DEPLOYMENT.md docs/OPERATIONS.md docs/PREPRODUCTION-SITE-CHECKLIST.md docs/RENDERER-ACCEPTANCE.md tests/qualification/renderer-acceptance.cjs web/package.json web/package-lock.json | gzip -n > "$path/site-acceptance-source.tar.gz"
+          test "$(git rev-parse "$A05_HARNESS^{tree}")" = "$A05_TREE"
+          test "$(git rev-parse "$SCREEN_HARNESS^{tree}")" = "$SCREEN_TREE"
+          api="repos/$GITHUB_REPOSITORY"
+          evidence="$RUNNER_TEMP/rc5-evidence"
+          mkdir -p "$evidence"/{standard,recovery,release,harness,screenshots}
+          for spec in "standard:$STANDARD_RUN:7:$PRODUCT" "recovery:$RECOVERY_RUN:7:$PRODUCT" "release:$RELEASE_RUN:3:$PRODUCT" "harness:$A05_RUN:16:$A05_HARNESS" "screenshots:$SCREEN_RUN:1:$SCREEN_HARNESS"; do
+            IFS=: read -r label id count expected <<< "$spec"
+            gh api "$api/actions/runs/$id" |
+              jq --arg purpose "$label" '{purpose:$purpose,id,name,event,head_sha,head_branch,status,conclusion,html_url,run_attempt}' > "$evidence/$label/run.json"
+            gh api "$api/actions/runs/$id/jobs?per_page=100" |
+              jq '{jobs:[.jobs[] | {id,name,head_sha,conclusion,html_url}]}' > "$evidence/$label/jobs.json"
+            jq -es --arg h "$expected" --arg p "$PRODUCT" --argjson count "$count" '
+              add
+              | select(.head_sha==$h and .status=="completed" and .conclusion=="success")
+              | select(if .purpose=="recovery" or .purpose=="release" then .head_branch=="main" and .event=="workflow_dispatch" else true end)
+              | .excluded_jobs=[.jobs[] | select(.name=="startup-a05" and .conclusion=="skipped")]
+              | select((.excluded_jobs|length) == (if .purpose=="release" then 1 else 0 end))
+              | .jobs -= .excluded_jobs
+              | select((.jobs|length)==$count and all(.jobs[]; .head_sha==$h and .conclusion=="success"))
+              | .tested_product=$p' "$evidence/$label/run.json" "$evidence/$label/jobs.json" > "$evidence/$label/qualified.json"
+            while read -r job; do
+              gh api --allow-escape-sequences "$api/actions/jobs/$job/logs" > "$evidence/$label/$job.log"
+              test -s "$evidence/$label/$job.log"
+            done < <(jq -er '.jobs[].id' "$evidence/$label/qualified.json")
+          done
+          jq -s . "$evidence"/{standard,recovery,release,harness,screenshots}/qualified.json > "$path/CI.json"
+          tar -czf "$path/main-engineering-logs.tar.gz" -C "$evidence" standard recovery release
+
+          gh api "$api/actions/runs/$A05_RUN/artifacts?per_page=100" > "$evidence/harness/artifacts.json"
+          jq -e '[.artifacts[] | select(.name|startswith("rc5-a05-"))] | select(length==12 and all(.[]; .expired==false))' "$evidence/harness/artifacts.json" > "$path/A05-ARTIFACTS.json"
+          jq -e '[.artifacts[] | select(.name|startswith("rc4-to-rc5-"))] | select(length==3 and all(.[]; .expired==false))' "$evidence/harness/artifacts.json" > "$path/RC4-UPGRADE-ARTIFACTS.json"
+          download_evidence() {
+            local name=$1 job_name=$2 record=$3 folder=$4 digest artifact job
+            artifact=$(jq -er --arg n "$name" '.[] | select(.name==$n and .expired==false) | .id' "$record")
+            digest=$(jq -er --arg n "$name" '.[] | select(.name==$n) | .digest | sub("^sha256:";"") | select(test("^[a-f0-9]{64}$"))' "$record")
+            job=$(jq -er --arg n "$job_name" '.jobs[] | select(.name==$n and .conclusion=="success") | .id' "$evidence/harness/qualified.json")
+            mkdir -p "$folder/$name"
+            gh api "$api/actions/artifacts/$artifact/zip" > "$folder/$name.zip"
+            printf '%s  %s\n' "$digest" "$folder/$name.zip" | sha256sum --check --strict
+            unzip -p "$folder/$name.zip" provenance.txt > "$folder/$name/provenance.txt"
+            for item in "harness=$A05_HARNESS" "harness_tree=$A05_TREE" "product=$PRODUCT" "product_tree=$TREE" "version=v2.0.0-rc.5" "candidate_run=$RELEASE_RUN" "artifact=$ASSET_ID" "artifact_sha256=$ZIP_SHA"; do
+              grep -Fx -- "$item" "$folder/$name/provenance.txt"
+            done
+            grep -Fx -- "$RC4_ZIP_SHA  inputs/rc4-archive.zip" "$folder/$name/provenance.txt"
+            for arch in amd64 arm64; do
+              unzip -p "$folder/$name.zip" "build-$arch.json" | cmp "$path/build-$arch.json" -
+            done
+            cp "$evidence/harness/$job.log" "$folder/$name/job.log"
+          }
+          a05="$evidence/harness/a05"
+          upgrade="$evidence/harness/upgrade"
+          for release in 22.04 24.04 26.04; do
+            for scenario in fresh upgrade; do
+              for state in inactive failed; do
+                name="rc5-a05-$release-$scenario-$state"
+                download_evidence "$name" "startup ($release, $scenario, $state)" "$path/A05-ARTIFACTS.json" "$a05"
+                if [ "$scenario" = upgrade ]; then
+                  unzip -p "$a05/$name.zip" matrix.txt | grep -Fx 'upgrade baseline v2.0.0-rc.3'
+                fi
+              done
+            done
+            name="rc4-to-rc5-$release"
+            download_evidence "$name" "upgrade-rc4 ($release)" "$path/RC4-UPGRADE-ARTIFACTS.json" "$upgrade"
+            unzip -p "$upgrade/$name.zip" rc4-build.json |
+              jq -e '.version=="v2.0.0-rc.4" and .architecture=="amd64" and .commit=="dca34e4aeb1c4467f46552363dc693fddfba2768" and .tree=="05eee4ca6f1b0ab54f405ce82a868136fb069039"' > "$upgrade/$name/rc4-build.json"
+          done
+          tar -czf "$path/a05-qualification-evidence.tar.gz" -C "$a05" .
+          tar -czf "$path/rc4-upgrade-evidence.tar.gz" -C "$upgrade" .
+          git show "$A05_HARNESS:.github/workflows/rc5-isolated-qualification.yml" > "$path/QUALIFICATION-WORKFLOW.yml"
+
+          gh api "$api/actions/runs/$SCREEN_RUN/artifacts?per_page=100" |
+            jq -e --argjson id "$SCREEN_ASSET" --arg sha "$SCREEN_HARNESS" --arg d "sha256:$SCREEN_SHA" \
+              '.artifacts[] | select(.id==$id and .workflow_run.head_sha==$sha and .name=="rc5-package-browser" and .digest==$d and .expired==false)' > "$path/SCREENSHOT-ARTIFACT.json"
+          screen_zip="$RUNNER_TEMP/rc5-console.zip"
+          gh api "$api/actions/artifacts/$SCREEN_ASSET/zip" > "$screen_zip"
+          printf '%s  %s\n' "$SCREEN_SHA" "$screen_zip" | sha256sum --check --strict
+          unzip -p "$screen_zip" build-amd64.json | cmp "$path/build-amd64.json" -
+          unzip -p "$screen_zip" provenance.txt > "$path/SCREENSHOT-PROVENANCE.txt"
+          grep -Fx "candidate=$ASSET_ID" "$path/SCREENSHOT-PROVENANCE.txt"
+          grep -Fx "zip_sha256=$ZIP_SHA" "$path/SCREENSHOT-PROVENANCE.txt"
+          mkdir "$path/screenshots"
+          unzip -q "$screen_zip" '*.png' -d "$path/screenshots"
+          for item in rc5-login-1440x900 product-overview-dark-1920x1080 product-overview-light-1440x900 product-configuration-dark-1366x768 product-connections-dark-1440x900 r3-full-diagnostics-1440x900 r3-normal-traffic-1440x900 r3-normal-idle-1440x900 r3-64-clients-handshake-warning-1440x900 r3-nginx-unavailable-1440x900 r3-disk-75-1440x900 r3-expired-sample-1440x900 r3-management-fallback-1440x900 r3-maintenance-risk-1440x900 r3-normal-traffic-390x844; do
+            test -s "$path/screenshots/$item.png"
+          done
+          for item in visual-qualification.txt contrast-dark.json contrast-light.json; do
+            unzip -p "$screen_zip" "$item" > "$evidence/screenshots/$item"
+          done
+          tar -czf "$path/browser-qualification-logs.tar.gz" -C "$evidence" screenshots
+
+          mkdir "$path/performance"
+          gh api "$api/actions/runs/$PERF_RUN/artifacts?per_page=100" |
+            jq -e --argjson id "$PERF_ASSET" --arg sha "$PR_HEAD" --arg d "sha256:$PERF_SHA" \
+              '.artifacts[] | select(.id==$id and .workflow_run.head_sha==$sha and .name=="console-before-after" and .digest==$d and .expired==false)' > "$path/performance/ARTIFACT.json"
+          perf_zip="$RUNNER_TEMP/rc5-perf.zip"
+          gh api "$api/actions/artifacts/$PERF_ASSET/zip" > "$perf_zip"
+          printf '%s  %s\n' "$PERF_SHA" "$perf_zip" | sha256sum --check --strict
+          for item in rc4-vs-r3.json traffic-rc4.png traffic-r3.png; do
+            unzip -p "$perf_zip" "$item" > "$path/performance/$item"
+            test -s "$path/performance/$item"
+          done
+          gh api "$api/issues/comments/7582947394" --jq .body > "$path/performance/windows-300s.md"
+          grep -F "$PR_HEAD" "$path/performance/windows-300s.md"
+          git show "$PRODUCT:design.md" > "$path/DESIGN.md"
+          git show "$PRODUCT:docs/UI-R3-QUALIFICATION.md" > "$path/FEATURE-MAPPING.md"
+          git show "$GITHUB_SHA:archive-inputs/OWNER-ACCEPTANCE.md" > "$path/OWNER-ACCEPTANCE.md"
+
+          cat > "$path/ARCHIVE.md" <<EOF
+          # v2.0.0-rc.5 merged-main candidate archive
+
+          UI-R2 / UI-R3 MERGED · MAIN ENGINEERING CI 17/17 PASS · FINAL CANDIDATE A05 MATRIX 12/12 PASS · RC.4 TO RC.5 UPGRADE QUALIFICATION PASS · FEATURE FREEZE · SITE ACCEPTANCE PENDING · PRODUCTION HOLD.
+
+          | Item | Value |
+          | --- | --- |
+          | Product merge | $PRODUCT |
+          | Product tree | $TREE |
+          | Merge parents | $PR_BASE and $PR_HEAD |
+          | Archive workflow commit | $GITHUB_SHA |
+          | Official candidate Artifact | [$ASSET_ID](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/artifacts/$ASSET_ID) |
+          | Original ZIP SHA-256 | $ZIP_SHA |
+          | Linux amd64 SHA-256 | $AMD64_SHA |
+          | Linux arm64 SHA-256 | $ARM64_SHA |
+          | Independent A05 and direct upgrade Harness | $A05_HARNESS (Tree $A05_TREE) |
+          | A05 and separate rc.4 upgrade logs | [run $A05_RUN](https://github.com/$GITHUB_REPOSITORY/actions/runs/$A05_RUN) |
+          | Packaged Admin Chromium Harness | $SCREEN_HARNESS (Tree $SCREEN_TREE) |
+          | Packaged Admin screenshot Artifact | [$SCREEN_ASSET](https://github.com/$GITHUB_REPOSITORY/actions/runs/$SCREEN_RUN/artifacts/$SCREEN_ASSET) |
+
+          release.zip is the original Actions ZIP. Its own RELEASE-SHA256SUMS is stored separately from this archive's SHA256SUMS. The architecture-specific build manifests are extracted from the checked tarballs. Candidate packages carry the SBOM, licenses and operating instructions.
+
+          CI.json binds successful jobs to each exact workflow SHA. The main release workflow explicitly skipped startup-a05. The independent harness covers 12 A05 cases across Ubuntu 22.04, 24.04 and 26.04, with fresh and rc.3 upgrades from inactive and failed starting states. The three additional direct rc.4 upgrade cases use immutable archive $RC4_ARCHIVE, SHA-256 $RC4_ZIP_SHA, and are counted only in the separate upgrade qualification. The archives contain per-case provenance, original runner logs and original guest evidence ZIP bytes.
+
+          The screenshots use the actual candidate Admin binary, session authentication and embedded static resources. Business and failure state responses are synthetic. The performance directory records the independent Linux 65-second and Windows 300-second comparisons against rc.4. Those measurements and paired cache screenshots came from the reviewed PR head, which has the identical Product Tree, using fixture input. The screenshots directory contains the separate post-merge package evidence.
+
+          Use OWNER-ACCEPTANCE.md for the rc.4 to rc.5 VMware, real Renderer and OBS checklist. The retained tool bundle contains the pinned Renderer observer. Site acceptance, the real APT and needrestart trigger chain, and production authorization remain pending in [Issue #13](https://github.com/$GITHUB_REPOSITORY/issues/13).
+          EOF
+          cat > "$path/REVIEW.md" <<EOF
+          # PR #24 final review
+
+          The ordinary merge $PRODUCT retains reviewed Tree $TREE from exact PR HEAD $PR_HEAD.
+
+          - [Final independent Code Review](https://github.com/$GITHUB_REPOSITORY/pull/24#issuecomment-7582760740) recorded zero new findings and the final unresolved thread count was zero.
+          - [Dedicated Security Review request](https://github.com/$GITHUB_REPOSITORY/pull/24#issuecomment-7582786130) had no independent receipt at closeout. See CI.json, main engineering logs and FEATURE-MAPPING.md for the completed checks.
+          - Confirmed the reviewed hostname handling, discovery budget, focused-input and Inspector stability, bounded traffic sample labeling, existing API compatibility and isolated dependencies.
+          EOF
+          (
+            cd "$path"
+            find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+          git add -- "$path"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Archive v2.0.0-rc.5 assets built from merged main"
+          test -z "$(git ls-remote --heads origin "refs/heads/$branch")"
+          git push origin "HEAD:refs/heads/$branch"
+          archive_commit=$(git rev-parse HEAD)
+          public="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$archive_commit/$path"
+          for file in release.zip nginx-overseas-cache-v2.0.0-rc.5-linux-amd64.tar.gz nginx-overseas-cache-v2.0.0-rc.5-linux-arm64.tar.gz; do
+            curl --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 3 --max-time 90 --output "$RUNNER_TEMP/rc5-public-$file" "$public/$file"
+            cmp "$path/$file" "$RUNNER_TEMP/rc5-public-$file"
+            sha256sum "$RUNNER_TEMP/rc5-public-$file"
+          done
+          printf 'Archive commit %s\nPublic ZIP %s/release.zip\nZIP SHA256 %s\n' "$archive_commit" "$public" "$ZIP_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
