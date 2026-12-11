@@ -29,6 +29,10 @@ admin() {
 }
 
 session() {
+    # systemd can report active before the Type=simple Admin opens its TLS listener.
+    # Wait with a read-only request. Do not retry login or configuration writes.
+    admin --interface 10.84.71.1 --retry 12 --retry-connrefused --retry-delay 1 --retry-max-time 18 \
+        -f -o /dev/null "$base/login"
     printf '{"username":"admin","password":"%s"}' "$(cat lab-password)" |
         admin --interface 10.84.71.1 -f -c "$tmp/cookie" -H "Origin: $base" \
             -H 'Content-Type: application/json' --data @- "$base/api/v2/login" |
@@ -89,6 +93,7 @@ tar --strip-components=1 -xzf rc4.tar.gz -C "$tmp/rc4"
 bash "$tmp/rc4/scripts/install-admin.sh"
 cmp "$tmp/rc4/build.json" "$runtime/build.json"
 bash guest.sh stage-https
+printf '%s\n' 'Verify rc.4 TLS and authentication before any upgrade attempt'
 session
 nonce=$(admin -f --interface 10.84.71.1 -b "$tmp/cookie" "$base/api/v2/config" | jq -er .csrfToken)
 jq -nc --arg token "$token" '{originHost:"webcoder.atum.live",cdnHost:"webcodercdn.atum.live",
