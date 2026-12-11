@@ -1,0 +1,88 @@
+# V2.0.0 release preparation
+
+## rc.4 candidate
+
+RC4-A adds safe startup, network retry and transactional recovery. RC4-B adds health aggregation, advanced evidence, a compact console and read-only maintenance policy detection. The exact candidate comes from product commit `dca34e4aeb1c4467f46552363dc693fddfba2768`, Tree `05eee4ca6f1b0ab54f405ce82a868136fb069039`. The archive commit is `d90309de3142b41c00276691f5d2d18d2cee0cc0`. This guide was updated separately after candidate qualification.
+
+- [Permanent candidate ZIP](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/release.zip)
+- [Archive, SHA256 and evidence index](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4/ARCHIVE.md)
+- [Main CI and native packages](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47188038098)
+- [Independent A05 12/12](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/47289980142)
+- [Historical rc.3 and rollback reference](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d1ce5efda2e064494cfe6e22c6128c4ed28a3689/archives/v2.0.0-rc.3)
+
+Owner VM and site acceptance are pending. PRODUCTION HOLD. The controlled restart test covers systemd and synthetic WSS recovery. The real APT package-upgrade trigger chain awaits separate qualification.
+
+## rc.3 changes
+
+- Separates diagnostics from Config Helper and uses server-clock freshness.
+- Replaces the console sidebar with a full-width Graphite toolbar and compact status panels.
+- Enables direct management on a uniquely identified trusted IPv4 subnet for fresh installs, with the original access policy retained on upgrade.
+- Adds explicit, signed nginx.org dependency preparation for Jammy and an official-image guest qualification job.
+
+## Changes since the PR #8 site candidate
+
+The rc.2 candidate ships only the supported Go runtime, Nginx configuration and
+current management assets. Package assembly selects exact files and verification
+rejects extra entries, missing entries, duplicates and non-regular files. The
+older runtimes remain available from their pinned Git objects for testing and
+migration qualification.
+
+- Adds the Linux `overseas-ops` binary with deployment Preflight and Doctor.
+- Adds authenticated console diagnostics for installed and running state, cache
+  capacity, pending transactions and Recovery Gate.
+- Keeps the existing data plane, Admin settings, passwords, cache location and
+  recovery procedure. Improves installer phase and version reporting.
+- Adds reproducible, validated amd64 and arm64 packages, CycloneDX SBOM, exact
+  source manifest, and reusable isolated lifecycle and Renderer evidence.
+
+Use [deployment instructions](DEPLOYMENT.md), [operations and troubleshooting](OPERATIONS.md)
+and the [site acceptance checklist](PREPRODUCTION-SITE-CHECKLIST.md).
+
+## Prepare assets
+
+The Linux release preparation workflow builds and validates a pair of artifacts
+on a pull request. The RC4-B qualification branch explicitly selected
+`v2.0.0-rc.4`. For a manual run select the approved source ref and pass the
+expected full Tree SHA and
+`v2.0.0-rc.N` or `v2.0.0`. The workflow has read-only GitHub contents permissions
+and publishes run Artifacts.
+
+```bash
+source_ref=${APPROVED_SOURCE_REF:?Set the approved branch or tag}
+version=${APPROVED_VERSION:?Set the approved release version}
+sha=$(git rev-parse "$source_ref^{commit}")
+tree=$(git rev-parse "$sha^{tree}")
+gh workflow run release-preparation.yml --ref "$source_ref" -f "version=$version" -f "tree=$tree"
+git log -1 --format='%H %T' "$sha"
+```
+
+Run local preparation from a trusted Git checkout, with trusted Git metadata,
+verified module locks and the documented toolchain.
+
+Before promotion, record the Actions run, artifact ID and digest, pair of tarball
+SHA256 values, version, commit and tree. Each archive contains `build.json`,
+`sbom.cdx.json`, licenses, installer, binaries, and runbooks. Verify both candidate
+hashes with `sha256sum --check --strict SHA256SUMS` on the extracted Actions
+Artifact. The native jobs run the binaries and verify their build version.
+The publishing authorization and the site change authorization are separate.
+
+## Rebuilding historical fixtures
+
+Use a full clone and the CI-pinned Go 1.27.4, Node 24 and Python 3.12+ toolchains.
+The [historical manifest](../tests/qualification/baselines.tsv) pins each source
+commit, tree and package version. No download of an old Actions Artifact is
+required.
+
+| Command | Output |
+|---|---|
+| `bash tests/qualification/build-baselines.sh archive-v1 > v1.tar` | The fixed V1 Git archive with its original tests |
+| `bash tests/qualification/build-baselines.sh original` | Source-bound builds in `original-dist/` |
+| `bash tests/qualification/build-baselines.sh prior` | Source-bound builds in `prior-dist/` |
+| `bash tests/qualification/build-baselines.sh rc1` | Merged-main rc.1 in `rc1-dist/`, with build parameters and hashes |
+| `bash tests/qualification/build-baselines.sh rc2` | Exact merged rc.2 in `rc2-dist/`, independently of the [rc.2 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.2) |
+
+Historical V2 builds use detached worktrees and the corresponding commit's
+original release builder. Archive `BASELINE.txt` and `SHA256SUMS` with any
+downloaded historical package to preserve its provenance beyond the Actions
+retention period. The reviewed PR #10 head archive and the archived main merge
+are distinct builds even though their source trees match.

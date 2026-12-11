@@ -1,0 +1,328 @@
+[
+  {
+    "purpose": "standard",
+    "id": 48535549677,
+    "name": "V2 verification",
+    "event": "push",
+    "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+    "head_branch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677",
+    "run_attempt": 1,
+    "jobs": [
+      {
+        "id": 149113817302,
+        "name": "go",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149113817302"
+      },
+      {
+        "id": 149113817518,
+        "name": "browser",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149113817518"
+      },
+      {
+        "id": 149113817743,
+        "name": "historical-v1",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149113817743"
+      },
+      {
+        "id": 149113817847,
+        "name": "secrets",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149113817847"
+      },
+      {
+        "id": 149113817886,
+        "name": "release",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149113817886"
+      },
+      {
+        "id": 149114338233,
+        "name": "installation (ubuntu-26.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149114338233"
+      },
+      {
+        "id": 149114338279,
+        "name": "installation (ubuntu-24.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48535549677/job/149114338279"
+      }
+    ],
+    "excluded_jobs": [],
+    "tested_product": "2d04265bae20d3e63e4034e605d77753775caddf"
+  },
+  {
+    "purpose": "recovery",
+    "id": 48737668218,
+    "name": "Nginx and installer crash recovery",
+    "event": "workflow_dispatch",
+    "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+    "head_branch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218",
+    "run_attempt": 1,
+    "jobs": [
+      {
+        "id": 149821969890,
+        "name": "candidate",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149821969890"
+      },
+      {
+        "id": 149822569125,
+        "name": "reboot (24.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149822569125"
+      },
+      {
+        "id": 149822569141,
+        "name": "same-boot (ubuntu-24.04-arm)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149822569141"
+      },
+      {
+        "id": 149822569151,
+        "name": "same-boot (ubuntu-26.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149822569151"
+      },
+      {
+        "id": 149822569162,
+        "name": "reboot (26.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149822569162"
+      },
+      {
+        "id": 149822569178,
+        "name": "same-boot (ubuntu-24.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149822569178"
+      },
+      {
+        "id": 149822569211,
+        "name": "reboot (22.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737668218/job/149822569211"
+      }
+    ],
+    "excluded_jobs": [],
+    "tested_product": "2d04265bae20d3e63e4034e605d77753775caddf"
+  },
+  {
+    "purpose": "release",
+    "id": 48737935143,
+    "name": "Linux release preparation",
+    "event": "workflow_dispatch",
+    "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+    "head_branch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737935143",
+    "run_attempt": 1,
+    "jobs": [
+      {
+        "id": 149822842223,
+        "name": "package",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737935143/job/149822842223"
+      },
+      {
+        "id": 149823443881,
+        "name": "verify-native (ubuntu-24.04-arm)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737935143/job/149823443881"
+      },
+      {
+        "id": 149823443885,
+        "name": "verify-native (ubuntu-24.04)",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737935143/job/149823443885"
+      }
+    ],
+    "excluded_jobs": [
+      {
+        "id": 149823446706,
+        "name": "startup-a05",
+        "head_sha": "2d04265bae20d3e63e4034e605d77753775caddf",
+        "conclusion": "skipped",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48737935143/job/149823446706"
+      }
+    ],
+    "tested_product": "2d04265bae20d3e63e4034e605d77753775caddf"
+  },
+  {
+    "purpose": "harness",
+    "id": 48739570000,
+    "name": "rc.5 isolated qualification",
+    "event": "push",
+    "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+    "head_branch": "qualification/v2.0.0-rc.5",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000",
+    "run_attempt": 1,
+    "jobs": [
+      {
+        "id": 149828207585,
+        "name": "source",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828207585"
+      },
+      {
+        "id": 149828315129,
+        "name": "upgrade-rc4 (22.04)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315129"
+      },
+      {
+        "id": 149828315138,
+        "name": "upgrade-rc4 (26.04)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315138"
+      },
+      {
+        "id": 149828315145,
+        "name": "startup (26.04, fresh, inactive)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315145"
+      },
+      {
+        "id": 149828315163,
+        "name": "startup (22.04, fresh, inactive)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315163"
+      },
+      {
+        "id": 149828315182,
+        "name": "startup (22.04, fresh, failed)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315182"
+      },
+      {
+        "id": 149828315184,
+        "name": "startup (26.04, upgrade, failed)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315184"
+      },
+      {
+        "id": 149828315186,
+        "name": "startup (22.04, upgrade, inactive)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315186"
+      },
+      {
+        "id": 149828315197,
+        "name": "upgrade-rc4 (24.04)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315197"
+      },
+      {
+        "id": 149828315200,
+        "name": "startup (26.04, fresh, failed)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315200"
+      },
+      {
+        "id": 149828315211,
+        "name": "startup (26.04, upgrade, inactive)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315211"
+      },
+      {
+        "id": 149828315212,
+        "name": "startup (22.04, upgrade, failed)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315212"
+      },
+      {
+        "id": 149828315258,
+        "name": "startup (24.04, upgrade, failed)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315258"
+      },
+      {
+        "id": 149828315269,
+        "name": "startup (24.04, upgrade, inactive)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315269"
+      },
+      {
+        "id": 149828315287,
+        "name": "startup (24.04, fresh, inactive)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315287"
+      },
+      {
+        "id": 149828315306,
+        "name": "startup (24.04, fresh, failed)",
+        "head_sha": "940ef96fdf6a08145723ac797a967cfa3d95ed3d",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000/job/149828315306"
+      }
+    ],
+    "excluded_jobs": [],
+    "tested_product": "2d04265bae20d3e63e4034e605d77753775caddf"
+  },
+  {
+    "purpose": "screenshots",
+    "id": 48738714987,
+    "name": "rc.5 packaged Admin screenshots",
+    "event": "push",
+    "head_sha": "bec707a018c776fbfd4c60051b049d214311a252",
+    "head_branch": "qualification/v2.0.0-rc.5-browser",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48738714987",
+    "run_attempt": 1,
+    "jobs": [
+      {
+        "id": 149825380025,
+        "name": "capture",
+        "head_sha": "bec707a018c776fbfd4c60051b049d214311a252",
+        "conclusion": "success",
+        "html_url": "https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48738714987/job/149825380025"
+      }
+    ],
+    "excluded_jobs": [],
+    "tested_product": "2d04265bae20d3e63e4034e605d77753775caddf"
+  }
+]
