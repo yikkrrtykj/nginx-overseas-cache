@@ -1,0 +1,66 @@
+{
+  "browser": "145.0.7632.6",
+  "platform": "linux",
+  "results": {
+    "native": {
+      "checks": [
+        "overview 1920x1080",
+        "overview 1440x900",
+        "overview 1280x720",
+        "overview 390x844",
+        "alert navigation, search, filter, keyboard sheet, focus restored",
+        "request buckets and cache breakdown",
+        "scenario states, missing vs zero, refresh, diagnostic deep link",
+        "form validation, fixture discovery, preview, cancellation, apply, rollback",
+        "no API or external requests, no browser errors"
+      ],
+      "assets": {
+        "/assets/icons-BhclyAvX.css": {
+          "type": "stylesheet",
+          "bytes": 14072,
+          "gzip": 3946
+        },
+        "/assets/native-B7rtIikh.js": {
+          "type": "script",
+          "bytes": 13399,
+          "gzip": 5425
+        },
+        "/assets/icons-hPne2NHV.js": {
+          "type": "script",
+          "bytes": 9333,
+          "gzip": 4044
+        }
+      }
+    },
+    "react": {
+      "checks": [
+        "overview 1920x1080",
+        "overview 1440x900",
+        "overview 1280x720",
+        "overview 390x844",
+        "alert navigation, search, filter, keyboard sheet, focus restored",
+        "request buckets and cache breakdown",
+        "scenario states, missing vs zero, refresh, diagnostic deep link",
+        "form validation, fixture discovery, preview, cancellation, apply, rollback",
+        "no API or external requests, no browser errors"
+      ],
+      "assets": {
+        "/assets/icons-BhclyAvX.css": {
+          "type": "stylesheet",
+          "bytes": 14072,
+          "gzip": 3946
+        },
+        "/assets/icons-hPne2NHV.js": {
+          "type": "script",
+          "bytes": 9333,
+          "gzip": 4044
+        },
+        "/assets/react-D-7jOwAF.js": {
+          "type": "script",
+          "bytes": 275196,
+          "gzip": 86350
+        }
+      }
+    }
+  }
+}

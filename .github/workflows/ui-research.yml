@@ -1,0 +1,61 @@
+name: UI research browser comparison
+on:
+  pull_request:
+    paths:
+      - 'research/ui-r0-r1/**'
+      - '.github/workflows/ui-research.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: research/ui-r0-r1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: research/ui-r0-r1/package-lock.json
+      - name: Install pinned packages
+        run: npm ci
+      - name: Build prototypes
+        run: npm run build
+      - name: Install browser and CJK fonts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y fonts-noto-cjk
+          npx playwright install --with-deps chromium
+      - name: Package the Native build for the Owner preview
+        run: node native/pack-preview.mjs
+      - name: Qualify the packaged Native UI and verify historical React prototype
+        env:
+          UI_OWNER_PACKAGE: '1'
+        run: npm run test:browser
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ui-r0-r1-browser
+          path: research/ui-r0-r1/dist/evidence/
+          retention-days: 30
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ui-r0-r1-preview
+          path: |
+            research/ui-r0-r1/dist/assets/
+            research/ui-r0-r1/dist/native/
+            research/ui-r0-r1/dist/react/
+          retention-days: 30
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ui-r1-native-preview
+          path: research/ui-r0-r1/dist/owner-native/
+          if-no-files-found: error
+          retention-days: 30

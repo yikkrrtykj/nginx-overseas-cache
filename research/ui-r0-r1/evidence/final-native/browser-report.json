@@ -1,0 +1,129 @@
+{
+  "browser": "158.0.8127.108",
+  "platform": "win32",
+  "results": {
+    "native": {
+      "checks": [
+        "账号登录、失败提示与键盘进入",
+        "dark 1920×1080",
+        "dark 1600×900",
+        "dark 1440×900",
+        "dark 1366×768",
+        "dark 1280×720",
+        "dark 1024×768",
+        "dark 768×1024",
+        "dark 390×844",
+        "light 1920×1080",
+        "light 1600×900",
+        "light 1440×900",
+        "light 1366×768",
+        "light 1280×720",
+        "light 1024×768",
+        "light 768×1024",
+        "light 390×844",
+        "跟随系统、跨刷新持久化与实际配色变化",
+        "实际导航任务 side",
+        "实际导航任务 top",
+        "实际导航任务 compact",
+        "完整诊断字段与证据锚点",
+        "状态 empty",
+        "状态 live",
+        "状态 nginx",
+        "状态 disk",
+        "状态 stale",
+        "状态 partial",
+        "状态 maintenance",
+        "状态 fallback",
+        "状态 mismatch",
+        "状态 retained",
+        "状态 multi",
+        "自动刷新更新数值、保留键盘焦点与组件位置",
+        "自动故障、过期、失败与恢复演练",
+        "刷新保持抽屉、Tab 环绕、Escape 返回原焦点",
+        "刷新保持诊断滚动和深链接",
+        "配置输入、长文本、校验、失败、确认和备份回滚",
+        "修改演示密码、会话结束与退出登录",
+        "no API or external requests, no browser errors"
+      ],
+      "ratios": {
+        "dark": {
+          "body": 16.16563713063092,
+          "text": 14.95428573509788,
+          "muted": 8.219324286966517,
+          "primary": 15.166779537765363,
+          "good": 7.5384488814921164,
+          "warn": 8.172833153993503,
+          "bad": 7.93864206536319,
+          "border": 3.5026852639980097,
+          "focus": 9.070945543771158
+        },
+        "light": {
+          "body": 16.574388430040496,
+          "text": 17.756264715186326,
+          "muted": 7.455177810447525,
+          "primary": 15.242876560928476,
+          "good": 6.856236340873569,
+          "warn": 7.02835029032566,
+          "bad": 7.5465504729458095,
+          "border": 3.307468112171167,
+          "focus": 6.09972980752698
+        }
+      },
+      "navigation": [
+        {
+          "scheme": "side",
+          "entries": 5,
+          "contentWidth": 1252,
+          "connectionFromAlert": 1,
+          "trafficFromOverview": 1
+        },
+        {
+          "scheme": "top",
+          "entries": 5,
+          "contentWidth": 1440,
+          "connectionFromAlert": 1,
+          "trafficFromOverview": 1
+        },
+        {
+          "scheme": "compact",
+          "entries": 3,
+          "contentWidth": 1440,
+          "connectionFromAlert": 1,
+          "trafficFromOverview": 1
+        }
+      ],
+      "assets": {
+        "/native/neutral.css": {
+          "type": "stylesheet",
+          "bytes": 15235,
+          "gzip": 4120
+        },
+        "/native/main.js": {
+          "type": "script",
+          "bytes": 21098,
+          "gzip": 6561
+        },
+        "/native/config.js": {
+          "type": "script",
+          "bytes": 12114,
+          "gzip": 3932
+        },
+        "/native/telemetry.js": {
+          "type": "script",
+          "bytes": 12119,
+          "gzip": 4224
+        },
+        "/native/views.js": {
+          "type": "script",
+          "bytes": 19891,
+          "gzip": 7042
+        },
+        "/shared/icons.js": {
+          "type": "script",
+          "bytes": 2160,
+          "gzip": 794
+        }
+      }
+    }
+  }
+}
