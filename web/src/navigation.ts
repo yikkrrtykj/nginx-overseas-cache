@@ -1,4 +1,4 @@
-type Page = 'overview' | 'configuration' | 'connections' | 'diagnostics';
+export type Page = 'overview' | 'configuration' | 'connections' | 'diagnostics';
 const pages: readonly Page[] = ['overview', 'configuration', 'connections', 'diagnostics'];
 const section = (id: string) => document.getElementById(id);
 function locationRoute(): { page: Page; target?: HTMLElement } {
@@ -9,6 +9,9 @@ function locationRoute(): { page: Page; target?: HTMLElement } {
   const target = fragment && /^[a-z0-9-]+$/i.test(fragment) ? section(fragment) ?? undefined : undefined;
   const targetPage = target?.closest('[data-page]')?.id;
   return { page: pages.find(page => page === targetPage) ?? 'overview', target };
+}
+export function currentPage(): Page {
+  return locationRoute().page;
 }
 function render(focus: boolean): void {
   const route = locationRoute();

@@ -54,9 +54,10 @@ and the [site acceptance checklist](PREPRODUCTION-SITE-CHECKLIST.md).
 ## Prepare assets
 
 The Linux release preparation workflow builds and validates a pair of artifacts
-on a pull request. The RC4-B qualification branch explicitly selected
-`v2.0.0-rc.4`. For a manual run select the approved source ref and pass the
-expected full Tree SHA and
+on a pull request. Pull request runs package under the head commit SHA. Manual
+`workflow_dispatch` runs require `version` and `tree`, and accept
+`run_startup_a05=true` to run the 12-case QEMU startup matrix. For a manual run
+select the approved source ref and pass the expected full Tree SHA and
 `v2.0.0-rc.N` or `v2.0.0`. The workflow has read-only GitHub contents permissions
 and publishes run Artifacts.
 

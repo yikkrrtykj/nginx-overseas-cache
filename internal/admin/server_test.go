@@ -179,6 +179,114 @@ func TestTrafficWindowRejectsOldAndFutureTotals(t *testing.T) {
 	}
 }
 
+func TestTrafficCacheHitAndInvalidation(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "traffic.log")
+	base := time.Date(2026, 12, 22, 10, 12, 0, 0, time.UTC)
+	mtime := base.Add(-time.Second)
+	writeLog := func(path string, lineTime time.Time, bytes int, cache string, modTime time.Time) {
+		t.Helper()
+		content := fmt.Sprintf("{\"time\":%q,\"route\":\"templates\",\"status\":200,\"bytes\":%d,\"cache\":%q,\"upstream\":\"-\"}\n",
+			lineTime.Format(time.RFC3339), bytes, cache)
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, modTime, modTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var cache trafficCache
+	writeLog(file, base.Add(-10*time.Second), 400, "HIT", mtime)
+	first := cache.read(file, base)
+	if first.State != "healthy" || first.ResponseBytes != 400 || first.Counts["HIT"] != 1 || !first.WindowThrough.Equal(base) {
+		t.Fatalf("initial read mismatch: %+v", first)
+	}
+	// Mutating returned slice/map must not corrupt the cached copy.
+	first.Counts["HIT"] = 999
+	first.Points[5].Entries = 999
+
+	// Cache hit within the same 5-minute window updates WindowThrough and flips healthy -> stale after 1 minute.
+	later := base.Add(2 * time.Minute)
+	second := cache.read(file, later)
+	if second.State != "stale" || second.ResponseBytes != 400 || second.Counts["HIT"] != 1 || second.Points[5].Entries != 1 || !second.WindowThrough.Equal(later) {
+		t.Fatalf("expected stale cache hit with isolated copy: %+v", second)
+	}
+
+	// Modifying file contents invalidates cache immediately.
+	writeLog(file, later.Add(-5*time.Second), 1234, "MISS", later.Add(-2*time.Second))
+	modified := cache.read(file, later)
+	if modified.State != "healthy" || modified.ResponseBytes != 1234 || modified.Counts["MISS"] != 1 {
+		t.Fatalf("modification did not invalidate cache: %+v", modified)
+	}
+
+	// Rotating (new inode with identical size and mtime) invalidates cache via os.SameFile.
+	modTime := later.Add(-2 * time.Second)
+	rotated := filepath.Join(dir, "traffic.rotated")
+	writeLog(rotated, later.Add(-5*time.Second), 5678, "MISS", modTime)
+	if err := os.Rename(rotated, file); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.read(file, later); got.ResponseBytes != 5678 {
+		t.Fatalf("rotation did not invalidate cache: %+v", got)
+	}
+
+	// Crossing a 5-minute window boundary forces a fresh parse (older point shifts bucket).
+	nextWindow := time.Date(2026, 12, 22, 10, 16, 0, 0, time.UTC)
+	crossed := cache.read(file, nextWindow)
+	if !crossed.WindowFrom.Equal(nextWindow.Truncate(5*time.Minute).Add(-25*time.Minute)) || crossed.Points[4].Entries != 1 || crossed.Points[5].Entries != 0 {
+		t.Fatalf("window boundary did not recompute buckets: %+v", crossed)
+	}
+
+	// Future lines must bypass caching so they appear once now advances past them.
+	futureBase := nextWindow
+	futureLine := futureBase.Add(30 * time.Second)
+	futureContent := fmt.Sprintf("{\"time\":%q,\"route\":\"templates\",\"status\":200,\"bytes\":100,\"cache\":\"HIT\",\"upstream\":\"-\"}\n"+
+		"{\"time\":%q,\"route\":\"templates\",\"status\":200,\"bytes\":200,\"cache\":\"HIT\",\"upstream\":\"-\"}\n",
+		futureBase.Add(-time.Second).Format(time.RFC3339), futureLine.Format(time.RFC3339))
+	if err := os.WriteFile(file, []byte(futureContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, futureBase.Add(-time.Second), futureBase.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	beforeFuture := cache.read(file, futureBase)
+	if beforeFuture.Entries != 1 || beforeFuture.ResponseBytes != 100 {
+		t.Fatalf("future entry leaked early: %+v", beforeFuture)
+	}
+	afterFuture := cache.read(file, futureLine.Add(time.Second))
+	if afterFuture.Entries != 2 || afterFuture.ResponseBytes != 300 {
+		t.Fatalf("future entry stayed suppressed by cache: %+v", afterFuture)
+	}
+
+	// Concurrent reads must be race-free.
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				got := cache.read(file, futureLine.Add(2*time.Second))
+				if got.Entries != 2 {
+					t.Errorf("unexpected concurrent entry count: %d", got.Entries)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	// Removing the file returns unavailable and invalidates cache.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.read(file, futureLine.Add(3*time.Second)); got.State != "unavailable" {
+		t.Fatalf("removed file returned %+v", got)
+	}
+	if cache.valid {
+		t.Fatal("cache stayed valid after file removal")
+	}
+}
+
 func TestBrowserFixture(t *testing.T) {
 	address := os.Getenv("OVERSEAS_BROWSER_LISTEN")
 	if address == "" {

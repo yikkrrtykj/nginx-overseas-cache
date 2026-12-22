@@ -11,6 +11,10 @@ on:
         description: Full expected Git tree SHA for the selected commit
         type: string
         required: true
+      run_startup_a05:
+        description: Run the 12-case QEMU startup A05 matrix against the candidate artifact
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -28,9 +32,8 @@ jobs:
     env:
       EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
       EXPECTED_TREE: ${{ inputs.tree }}
-      RC4_B: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console' }}
-      STARTUP_MATRIX: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feat/rc4-b-health-console' || github.event.pull_request.head.ref == 'feat/ui-r2-product-console') }}
-      VERSION: ${{ inputs.version || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console' && 'v2.0.0-rc.4') || github.event.pull_request.head.sha }}
+      STARTUP_MATRIX: ${{ github.event_name == 'workflow_dispatch' && inputs.run_startup_a05 }}
+      VERSION: ${{ inputs.version || github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -52,8 +55,6 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             [[ $EXPECTED_TREE =~ ^[0-9a-f]{40}$ && $EXPECTED_TREE == "$tree" ]]
             [[ $VERSION =~ ^v2[.]0[.]0(-rc[.][1-9][0-9]*)?$ ]]
-          elif [[ $RC4_B == true ]]; then
-            [[ $VERSION == v2.0.0-rc.4 ]]
           else
             [[ $VERSION == "$EXPECTED" ]]
           fi
@@ -100,7 +101,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: env.STARTUP_MATRIX == 'true'
         with:
-          name: rc4-b-startup-rc3-baseline
+          name: startup-a05-rc3-baseline
           path: rc3-dist/
           if-no-files-found: error
       - name: Record the asset source
@@ -129,7 +130,6 @@ jobs:
     env:
       EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
       QUAL_VERSION: ${{ needs.package.outputs.candidate-version }}
-      QUAL_RC4_B_PERF: ${{ matrix.os == 'ubuntu-24.04' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/rc4-b-health-console' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -151,13 +151,6 @@ jobs:
         with:
           name: merged-main-rc1-archive
           path: rc1-dist
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        if: env.QUAL_RC4_B_PERF == 'true'
-        with:
-          github-token: ${{ github.token }}
-          run-id: '47059622330'
-          artifact-ids: '15696541748'
-          path: rc4a-dist
       - name: Validate release contents and install isolated fixtures
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED"
@@ -174,7 +167,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/qualification-chromium
       - name: Qualify native package, site ACL, rollback and simulated Renderer
-        run: sudo --preserve-env=RUNNER_ENVIRONMENT,GITHUB_ACTIONS,QUAL_VERSION,QUAL_RC4_B_PERF,PLAYWRIGHT_BROWSERS_PATH bash tests/qualification/lab.sh
+        run: sudo --preserve-env=RUNNER_ENVIRONMENT,GITHUB_ACTIONS,QUAL_VERSION,PLAYWRIGHT_BROWSERS_PATH bash tests/qualification/lab.sh
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/qualification-chromium
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -185,7 +178,7 @@ jobs:
           if-no-files-found: error
 
   startup-a05:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feat/rc4-b-health-console' || github.event.pull_request.head.ref == 'feat/ui-r2-product-console')
+    if: github.event_name == 'workflow_dispatch' && inputs.run_startup_a05
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -196,7 +189,7 @@ jobs:
         scenario: [fresh, upgrade]
         state: [inactive, failed]
     env:
-      PRODUCT: ${{ github.event.pull_request.head.sha }}
+      PRODUCT: ${{ github.event.pull_request.head.sha || github.sha }}
       PRODUCT_TREE: ${{ needs.package.outputs.candidate-tree }}
       CANDIDATE_VERSION: ${{ needs.package.outputs.candidate-version }}
       CANDIDATE_ID: ${{ needs.package.outputs.candidate-artifact }}
@@ -215,7 +208,7 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         if: matrix.scenario == 'upgrade'
         with:
-          name: rc4-b-startup-rc3-baseline
+          name: startup-a05-rc3-baseline
           path: rc3-dist
       - name: Record independent harness and verify exact product artifact
         run: |
@@ -239,6 +232,6 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: ${{ github.event.pull_request.head.ref == 'feat/ui-r2-product-console' && 'ui-r3-a05' || 'rc4-b-a05' }}-${{ matrix.release }}-${{ matrix.scenario }}-${{ matrix.state }}
+          name: startup-a05-${{ matrix.release }}-${{ matrix.scenario }}-${{ matrix.state }}
           path: artifacts/boot/
           if-no-files-found: error

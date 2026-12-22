@@ -45,8 +45,8 @@ server {
         return 302 "/render?rendererMode=onair&channelId=$render_channel&token=$render_token&accountId=$render_account";
     }
 
-    # Cache fingerprinted JavaScript. This regex must be allowed to take
-    # precedence over the ordinary /templates-auth/ prefix below.
+    # Cache fingerprinted JavaScript. This regex must take precedence over
+    # location / so non-fingerprinted /templates-auth/ assets stay dynamic.
     location ~* "^/templates-auth/[^/]+/[^/]+/(?:[^/]+/)*static/js/[^/]*[.-][a-f0-9]{8,}(?:\.chunk)?\.js$" {
         proxy_pass https://webcoder_origin;
 
@@ -159,49 +159,6 @@ server {
         add_header Accept-Ranges bytes always;
     }
 
-    # Authenticated template documents and non-fingerprinted assets remain
-    # dynamic. Do not add ^~ here; the static-JS regex above must still match.
-    location /templates-auth/ {
-        proxy_pass https://webcoder_origin;
-
-        proxy_ssl_server_name on;
-        proxy_ssl_name $overseas_origin_host;
-        proxy_ssl_session_reuse on;
-
-        proxy_set_header Host $overseas_origin_host;
-        proxy_set_header Origin "https://$overseas_origin_host";
-        proxy_set_header Referer "https://$overseas_origin_host/";
-
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_socket_keepalive on;
-
-        proxy_connect_timeout 10s;
-        proxy_read_timeout 300s;
-        proxy_send_timeout 300s;
-
-        proxy_cache off;
-        proxy_buffering off;
-
-        proxy_redirect "https://$overseas_origin_host/" http://$http_host/;
-        proxy_redirect "http://$overseas_origin_host/" http://$http_host/;
-
-        proxy_set_header Accept-Encoding "";
-        sub_filter_once off;
-        sub_filter_types text/css text/javascript application/javascript
-                         application/json application/manifest+json;
-        sub_filter "https://$overseas_origin_host" 'http://$http_host';
-        sub_filter "https://$overseas_cdn_host" 'http://$http_host';
-        sub_filter "wss://$overseas_origin_host" 'ws://$http_host';
-
-        proxy_hide_header Content-Security-Policy;
-        proxy_hide_header Content-Security-Policy-Report-Only;
-
-        proxy_cookie_domain ~^.*$ $host;
-        proxy_cookie_flags ~ nosecure samesite=lax;
-    }
-
     # All LAN browsers connect here, while the local fanout relay maintains
     # only one overseas WebSocket for each origin/token/channel/mode group.
     # Query parameters, including the token, are preserved by proxy_pass.
@@ -228,7 +185,8 @@ server {
         proxy_send_timeout 1h;
     }
 
-    # Main documents and APIs. Live traffic is never cached.
+    # Main documents, APIs, and non-fingerprinted /templates-auth/ assets.
+    # proxy-cache.conf still classifies /templates-auth/ under templates-auth.
     location / {
         proxy_pass https://webcoder_origin;
 

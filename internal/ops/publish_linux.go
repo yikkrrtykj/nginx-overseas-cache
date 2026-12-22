@@ -8,7 +8,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/configstore"
@@ -17,26 +19,120 @@ import (
 const fastInterval = 5 * time.Second
 const expiry = 20 * time.Second
 
-func ReadConsole() (ConsoleReport, error) {
-	var report ConsoleReport
-	if err := trustedDir(filepath.Dir(consolePath)); err != nil {
-		return report, err
+type consoleFileCache struct {
+	mu     sync.Mutex
+	valid  bool
+	path   string
+	info   os.FileInfo
+	report ConsoleReport
+}
+
+var consoleSnapshotCache consoleFileCache
+
+func (c *consoleFileCache) invalidate() {
+	c.mu.Lock()
+	c.valid = false
+	c.info = nil
+	c.path = ""
+	c.report = ConsoleReport{}
+	c.mu.Unlock()
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
 	}
-	f, _, err := openRegular(consolePath, 24<<10, true)
+	v := *p
+	return &v
+}
+
+func cloneConsoleReport(r ConsoleReport) ConsoleReport {
+	out := r
+	out.AgeMS = clonePtr(r.AgeMS)
+	out.CacheAt = clonePtr(r.CacheAt)
+	out.UptimeSeconds = clonePtr(r.UptimeSeconds)
+	out.RendererConfigured = clonePtr(r.RendererConfigured)
+	out.Recovery = clonePtr(r.Recovery)
+	out.Maintenance = clonePtr(r.Maintenance)
+	if r.Cache != nil {
+		cache := *r.Cache
+		cache.Used = clonePtr(r.Cache.Used)
+		cache.Free = clonePtr(r.Cache.Free)
+		out.Cache = &cache
+	}
+	if r.Services != nil {
+		out.Services = slices.Clone(r.Services)
+		for i := range out.Services {
+			out.Services[i].ObservedAt = clonePtr(out.Services[i].ObservedAt)
+			out.Services[i].RSSKiB = clonePtr(out.Services[i].RSSKiB)
+			out.Services[i].CPUTimeMS = clonePtr(out.Services[i].CPUTimeMS)
+			out.Services[i].Restarts = clonePtr(out.Services[i].Restarts)
+			out.Services[i].FDs = clonePtr(out.Services[i].FDs)
+			out.Services[i].RunningMatchesDisk = clonePtr(out.Services[i].RunningMatchesDisk)
+			out.Services[i].ImageObservedAt = clonePtr(out.Services[i].ImageObservedAt)
+		}
+	}
+	if r.Checks != nil {
+		out.Checks = slices.Clone(r.Checks)
+		for i := range out.Checks {
+			out.Checks[i].ObservedAt = clonePtr(out.Checks[i].ObservedAt)
+		}
+	}
+	return out
+}
+
+func readConsoleFile(path string, rootOnly bool, cache *consoleFileCache, now time.Time) (ConsoleReport, error) {
+	if rootOnly {
+		if err := trustedDir(filepath.Dir(path)); err != nil {
+			cache.invalidate()
+			return ConsoleReport{}, err
+		}
+	}
+	info, err := os.Lstat(path)
 	if err != nil {
-		return report, err
+		cache.invalidate()
+		return ConsoleReport{}, err
+	}
+	metaOK := info.Mode().IsRegular() && info.Size() <= 24<<10 && (!rootOnly || rootOwned(info, 0022))
+	if metaOK {
+		cache.mu.Lock()
+		if cache.valid && cache.path == path && os.SameFile(cache.info, info) &&
+			cache.info.Size() == info.Size() && cache.info.ModTime().Equal(info.ModTime()) &&
+			now.Sub(info.ModTime()) > 50*time.Millisecond {
+			cloned := cloneConsoleReport(cache.report)
+			cache.mu.Unlock()
+			return cloned, nil
+		}
+		cache.mu.Unlock()
+	}
+	f, openedInfo, err := openRegular(path, 24<<10, rootOnly)
+	if err != nil {
+		cache.invalidate()
+		return ConsoleReport{}, err
 	}
 	defer f.Close()
+	var report ConsoleReport
 	decoder := json.NewDecoder(io.LimitReader(f, 24<<10))
 	if err := decoder.Decode(&report); err != nil || decoder.Decode(new(any)) != io.EOF || report.Schema != 2 {
+		cache.invalidate()
 		return ConsoleReport{}, errors.New("invalid diagnostics snapshot")
 	}
+	cache.mu.Lock()
+	cache.valid = true
+	cache.path = path
+	cache.info = openedInfo
+	cache.report = cloneConsoleReport(report)
+	cache.mu.Unlock()
 	return report, nil
+}
+
+func ReadConsole() (ConsoleReport, error) {
+	return readConsoleFile(consolePath, true, &consoleSnapshotCache, time.Now())
 }
 
 // ConsoleView adds a server-clock verdict and independent build information.
 func ConsoleView(now, adminStarted time.Time, architecture string) ConsoleReport {
-	report, err := ReadConsole()
+	report, err := readConsoleFile(consolePath, true, &consoleSnapshotCache, now)
 	if err != nil {
 		report = ConsoleReport{Schema: 2, Freshness: "UNKNOWN"}
 		if errors.Is(err, os.ErrNotExist) {
@@ -48,9 +144,8 @@ func ConsoleView(now, adminStarted time.Time, architecture string) ConsoleReport
 	} else {
 		report.classify(now)
 	}
-	static := Report{}
-	static.buildIdentity()
-	report.Architecture, report.InstalledVersion, report.InstalledCommit = architecture, static.InstalledVersion, static.InstalledCommit
+	version, commit, _ := readBuildIdentityFile(installDir+"/build.json", true, &buildMetaCache, now)
+	report.Architecture, report.InstalledVersion, report.InstalledCommit = architecture, version, commit
 	report.ServerTime = now.UTC()
 	return report
 }
