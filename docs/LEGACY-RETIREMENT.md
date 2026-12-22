@@ -29,7 +29,7 @@ and build metadata.
 
 ## Dependencies and archival provenance
 
-Go 1.27.4, Node 24/npm, Python 3.12+ and standard Linux build tools are used
+Go 1.27.5, Node 24/npm, Python 3.12+ and standard Linux build tools are used
 during construction and testing. A fresh V2 target uses Nginx, systemd, CA
 certificates and the host commands listed by Preflight. There is no target
 Python or venv dependency in the V2 service set. A V1 rollback uses the

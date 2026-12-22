@@ -2,7 +2,7 @@
 
 ## Current candidate selection
 
-Use the approved [rc.4 engineering candidate archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4) for Owner acceptance. Product commit `dca34e4aeb1c4467f46552363dc693fddfba2768`, Tree `05eee4ca6f1b0ab54f405ce82a868136fb069039`, Artifact `15766308189`. Verify the ZIP and architecture tarball using the pinned values in the archive. The values in the historical section identify the PR #8 qualification. Preserve site V1 assets and the protected snapshot for any migration with a V1 rollback path.
+Use the approved [rc.5 engineering candidate archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5) for Owner acceptance. Product commit `2d04265bae20d3e63e4034e605d77753775caddf`, Tree `8404c701300183bbd726510e03d2d91fee2dd9a9`, Artifact `16497487024`. Direct upgrades from `rc.4` ([archive `d90309de3142b41c00276691f5d2d18d2cee0cc0`](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4)) are supported after taking a pre-upgrade VMware snapshot. Verify the ZIP and architecture tarball using the pinned values in the archive. The values in the historical section identify the PR #8 qualification. Preserve site V1 assets and the protected snapshot for any migration with a V1 rollback path.
 
 The field operator must record the actual maintenance window, target OS and
 architecture, available protected backup, baseline service state, allowed

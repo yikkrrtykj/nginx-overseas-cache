@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +45,13 @@ func TestHostnameIDNA(t *testing.T) {
 	}
 	if _, err := Hostname("１２７。０。０。１"); err == nil {
 		t.Fatal("IDNA-mapped address accepted")
+	}
+	for _, oversized := range []string{
+		strings.Repeat("ü", 1000) + ".example",
+		strings.Repeat("a", 64) + ".example",
+	} {
+		if _, err := Hostname(oversized); err == nil {
+			t.Fatalf("oversized DNS label accepted: len=%d", len(oversized))
+		}
 	}
 }
