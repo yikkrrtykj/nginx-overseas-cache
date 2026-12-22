@@ -1,6 +1,19 @@
 # V2.0.0 release preparation
 
-## rc.4 candidate
+## rc.5 candidate
+
+rc.5 delivers the four-page Native TypeScript product console (overview, upstream configuration, shared connections, and system diagnostics) with Neutral light, dark, and system themes, real polling, and configuration recovery. It preserves the rc.4 API, preflight, and recovery contracts. The exact candidate comes from product commit `2d04265bae20d3e63e4034e605d77753775caddf`, Tree `8404c701300183bbd726510e03d2d91fee2dd9a9`. The archive commit is `bd41fcbf55fa0da99cb2748d84558eebbd656580`, built from official Artifact `16497487024` (run `48737935143`).
+
+- [Permanent candidate ZIP](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/release.zip)
+- [Archive, SHA256 and evidence index](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/ARCHIVE.md)
+- [Main engineering CI 17/17](https://github.com/yikkrrtykj/nginx-overseas-cache/blob/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/CI.json)
+- [Independent A05 12/12 and three Ubuntu amd64 direct rc.4 → rc.5 upgrades](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/48739570000)
+- [Packaged Admin screenshots](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5/screenshots)
+- [Historical rc.4 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/d90309de3142b41c00276691f5d2d18d2cee0cc0/archives/v2.0.0-rc.4)
+
+Owner VMware and site acceptance remain pending in [Issue #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13). PRODUCTION HOLD. The real APT and `needrestart` trigger chain awaits separate qualification. Post-rc.5 builds on `main` use Go `1.27.5` and `golang.org/x/net v0.65.0` (remediating `GO-2026-7038`, `GO-2026-7049`, `GO-2026-7051`, and `GO-2026-7052`), while the immutable `rc.5` archive remains pinned to `2d04265bae20d3e63e4034e605d77753775caddf`.
+
+## rc.4 baseline
 
 RC4-A adds safe startup, network retry and transactional recovery. RC4-B adds health aggregation, advanced evidence, a compact console and read-only maintenance policy detection. The exact candidate comes from product commit `dca34e4aeb1c4467f46552363dc693fddfba2768`, Tree `05eee4ca6f1b0ab54f405ce82a868136fb069039`. The archive commit is `d90309de3142b41c00276691f5d2d18d2cee0cc0`. This guide was updated separately after candidate qualification.
 
@@ -68,7 +81,7 @@ The publishing authorization and the site change authorization are separate.
 
 ## Rebuilding historical fixtures
 
-Use a full clone and the CI-pinned Go 1.27.4, Node 24 and Python 3.12+ toolchains.
+Use a full clone and the CI-pinned Go 1.27.5, Node 24 and Python 3.12+ toolchains (historical `rc.1`–`rc.5` archives were built with Go 1.27.4).
 The [historical manifest](../tests/qualification/baselines.tsv) pins each source
 commit, tree and package version. No download of an old Actions Artifact is
 required.
@@ -80,6 +93,9 @@ required.
 | `bash tests/qualification/build-baselines.sh prior` | Source-bound builds in `prior-dist/` |
 | `bash tests/qualification/build-baselines.sh rc1` | Merged-main rc.1 in `rc1-dist/`, with build parameters and hashes |
 | `bash tests/qualification/build-baselines.sh rc2` | Exact merged rc.2 in `rc2-dist/`, independently of the [rc.2 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.2) |
+| `bash tests/qualification/build-baselines.sh rc3` | Exact merged rc.3 in `rc3-dist/`, independently of the [rc.3 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.3) |
+| `bash tests/qualification/build-baselines.sh rc4` | Exact merged rc.4 in `rc4-dist/`, independently of the [rc.4 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.4) |
+| `bash tests/qualification/build-baselines.sh rc5` | Exact merged rc.5 in `rc5-dist/`, independently of the [rc.5 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.5) |
 
 Historical V2 builds use detached worktrees and the corresponding commit's
 original release builder. Archive `BASELINE.txt` and `SHA256SUMS` with any
