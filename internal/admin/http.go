@@ -49,6 +49,7 @@ type Server struct {
 	apiTime                        time.Duration
 	startedAt                      time.Time
 	quality                        qualityTracker
+	traffic                        trafficCache
 }
 
 func New(opts Options) (*Server, error) {
@@ -357,7 +358,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, path, session strin
 		report.Health = &health
 		jsonReply(w, 200, map[string]any{"ok": true, "diagnostics": report})
 	case "/api/traffic":
-		traffic := ReadTraffic(s.options.TrafficFile, time.Now())
+		traffic := s.traffic.read(s.options.TrafficFile, time.Now())
 		traffic.NginxState = "unknown"
 		if s.options.NginxHealth != nil {
 			traffic.NginxState = "unavailable"

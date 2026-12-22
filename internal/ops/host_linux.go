@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -202,6 +203,61 @@ func (r *Report) platform(ctx context.Context) {
 	}
 }
 
+type buildIdentityCache struct {
+	mu      sync.Mutex
+	valid   bool
+	path    string
+	info    os.FileInfo
+	version string
+	commit  string
+	tree    string
+}
+
+var buildMetaCache buildIdentityCache
+
+func (c *buildIdentityCache) invalidate() {
+	c.mu.Lock()
+	c.valid = false
+	c.info = nil
+	c.path = ""
+	c.version, c.commit, c.tree = "", "", ""
+	c.mu.Unlock()
+}
+
+func readBuildIdentityFile(path string, rootOnly bool, cache *buildIdentityCache, now time.Time) (version, commit, tree string) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 8192 || (rootOnly && !rootOwned(info, 0022)) {
+		cache.invalidate()
+		return "", "", ""
+	}
+	cache.mu.Lock()
+	if cache.valid && cache.path == path && os.SameFile(cache.info, info) &&
+		cache.info.Size() == info.Size() && cache.info.ModTime().Equal(info.ModTime()) &&
+		now.Sub(info.ModTime()) > 50*time.Millisecond {
+		v, cm, tr := cache.version, cache.commit, cache.tree
+		cache.mu.Unlock()
+		return v, cm, tr
+	}
+	cache.mu.Unlock()
+	data, openedInfo, err := readRegular(path, 8192, rootOnly)
+	if err != nil {
+		cache.invalidate()
+		return "", "", ""
+	}
+	var build struct{ Version, Commit, Tree string }
+	if json.Unmarshal(data, &build) == nil && tokenVersion.MatchString(build.Version) && shaPattern.MatchString(build.Commit) && shaPattern.MatchString(build.Tree) {
+		cache.mu.Lock()
+		cache.valid = true
+		cache.path = path
+		cache.info = openedInfo
+		cache.version, cache.commit, cache.tree = build.Version, build.Commit, build.Tree
+		cache.mu.Unlock()
+		return build.Version, build.Commit, build.Tree
+	}
+	cache.invalidate()
+	return "", "", ""
+}
+
 func (r *Report) buildIdentity() {
 	r.Install = "fresh"
 	if info, err := os.Lstat(installDir + "/bin/overseas-admin"); err == nil && info.Mode().IsRegular() {
@@ -209,13 +265,7 @@ func (r *Report) buildIdentity() {
 	} else if _, err := os.Lstat(configDir + "/admin.env"); err == nil {
 		r.Install = "v1"
 	}
-	data, _, err := readRegular(installDir+"/build.json", 8192, true)
-	if err == nil {
-		var build struct{ Version, Commit, Tree string }
-		if json.Unmarshal(data, &build) == nil && tokenVersion.MatchString(build.Version) && shaPattern.MatchString(build.Commit) && shaPattern.MatchString(build.Tree) {
-			r.InstalledVersion, r.InstalledCommit, r.InstalledTree = build.Version, build.Commit, build.Tree
-		}
-	}
+	r.InstalledVersion, r.InstalledCommit, r.InstalledTree = readBuildIdentityFile(installDir+"/build.json", true, &buildMetaCache, time.Now())
 }
 
 func (r *Report) basics(ctx context.Context) {

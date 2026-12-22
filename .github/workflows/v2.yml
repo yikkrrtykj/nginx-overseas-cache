@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      compare_rc4:
+        description: Run the rc.4 vs current browser performance comparison
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -30,7 +35,7 @@ jobs:
       - run: go mod verify
       - run: go vet ./...
       - run: go test -race -count=1 ./...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: go test ./internal/fanout -run '^$' -bench '^BenchmarkFanout$' -benchtime=40x -count=3 | tee go-fanout-bench.txt
       - uses: actions/upload-artifact@v6
         with:
@@ -81,7 +86,7 @@ jobs:
       - run: npm --prefix web audit --audit-level=high
       - run: node web/node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Build the exact rc.4 console for the product comparison
-        if: github.event.pull_request.head.ref == 'feat/ui-r2-product-console'
+        if: github.event_name == 'workflow_dispatch' && inputs.compare_rc4
         env:
           BASELINE: dca34e4aeb1c4467f46552363dc693fddfba2768
           BASELINE_TREE: 05eee4ca6f1b0ab54f405ce82a868136fb069039

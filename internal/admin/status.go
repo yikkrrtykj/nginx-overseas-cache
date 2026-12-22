@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/nginx-overseas-cache/internal/fanout"
@@ -126,20 +127,105 @@ type Traffic struct {
 	Counts           map[string]int `json:"counts"`
 }
 
-func ReadTraffic(path string, now time.Time) Traffic {
-	out := Traffic{State: "unavailable"}
+type trafficCache struct {
+	mu        sync.Mutex
+	valid     bool
+	path      string
+	info      os.FileInfo
+	startTime time.Time
+	traffic   Traffic
+}
+
+func cloneTraffic(src Traffic, now time.Time) Traffic {
+	out := src
+	if src.Points != nil {
+		out.Points = make([]TrafficPoint, len(src.Points))
+		copy(out.Points, src.Points)
+	}
+	if src.Counts != nil {
+		out.Counts = make(map[string]int, len(src.Counts))
+		for k, v := range src.Counts {
+			out.Counts[k] = v
+		}
+	}
+	if !out.WindowFrom.IsZero() {
+		out.WindowThrough = now
+	}
+	if !out.ObservedAt.IsZero() {
+		out.State = "healthy"
+		if now.Sub(out.ObservedAt) > time.Minute {
+			out.State = "stale"
+		}
+	}
+	return out
+}
+
+func (c *trafficCache) invalidate() {
+	c.mu.Lock()
+	c.valid = false
+	c.info = nil
+	c.path = ""
+	c.traffic = Traffic{}
+	c.mu.Unlock()
+}
+
+func (c *trafficCache) read(path string, now time.Time) Traffic {
+	const interval = 5 * time.Minute
+	startTime := now.Truncate(interval).Add(-5 * interval)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return out
+		c.invalidate()
+		return Traffic{State: "unavailable"}
+	}
+	c.mu.Lock()
+	hit := c.valid && c.path == path && os.SameFile(c.info, info) &&
+		c.info.Size() == info.Size() && c.info.ModTime().Equal(info.ModTime()) &&
+		c.startTime.Equal(startTime) && now.Sub(info.ModTime()) > 50*time.Millisecond
+	var cached Traffic
+	if hit {
+		cached = cloneTraffic(c.traffic, now)
+	}
+	c.mu.Unlock()
+	if hit {
+		return cached
+	}
+	out, openedInfo, parsedStart, hasFuture := readTrafficFile(path, now)
+	c.mu.Lock()
+	if openedInfo != nil && !hasFuture && (out.State == "empty" || out.State == "healthy" || out.State == "stale") {
+		c.valid = true
+		c.path = path
+		c.info = openedInfo
+		c.startTime = parsedStart
+		c.traffic = cloneTraffic(out, now)
+	} else {
+		c.valid = false
+		c.info = nil
+		c.path = ""
+		c.traffic = Traffic{}
+	}
+	c.mu.Unlock()
+	return out
+}
+
+func ReadTraffic(path string, now time.Time) Traffic {
+	out, _, _, _ := readTrafficFile(path, now)
+	return out
+}
+
+func readTrafficFile(path string, now time.Time) (out Traffic, openedInfo os.FileInfo, startTime time.Time, hasFuture bool) {
+	out = Traffic{State: "unavailable"}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return out, nil, time.Time{}, false
 	}
 	file, err := openReadOnly(path)
 	if err != nil {
-		return out
+		return out, nil, time.Time{}, false
 	}
 	defer file.Close()
 	fi, err := file.Stat()
 	if err != nil || !os.SameFile(info, fi) {
-		return out
+		return out, nil, time.Time{}, false
 	}
 	const limit = 512 << 10
 	start := max(int64(0), fi.Size()-limit)
@@ -151,7 +237,7 @@ func ReadTraffic(path string, now time.Time) Traffic {
 	out.State = "empty"
 	out.Counts = map[string]int{}
 	const interval = 5 * time.Minute
-	startTime := now.Truncate(interval).Add(-5 * interval)
+	startTime = now.Truncate(interval).Add(-5 * interval)
 	out.WindowFrom, out.WindowThrough, out.SampleBounded = startTime, now, start > 0
 	out.Points = make([]TrafficPoint, 6)
 	for i := range out.Points {
@@ -164,6 +250,7 @@ func ReadTraffic(path string, now time.Time) Traffic {
 			continue
 		}
 		if line.Time.After(now) {
+			hasFuture = true
 			continue
 		}
 		if line.Time.After(out.ObservedAt) {
@@ -196,7 +283,7 @@ func ReadTraffic(path string, now time.Time) Traffic {
 		}
 	}
 	if lines.Err() != nil {
-		return Traffic{State: "unknown"}
+		return Traffic{State: "unknown"}, nil, time.Time{}, false
 	}
 	if !out.ObservedAt.IsZero() {
 		out.State = "healthy"
@@ -204,5 +291,5 @@ func ReadTraffic(path string, now time.Time) Traffic {
 			out.State = "stale"
 		}
 	}
-	return out
+	return out, fi, startTime, hasFuture
 }
