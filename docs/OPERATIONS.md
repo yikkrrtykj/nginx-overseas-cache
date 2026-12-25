@@ -33,7 +33,7 @@ Run the checks with the exact Linux package extracted alongside its archive and 
 `/opt/overseas-cache-v2/bin/overseas-ops`.
 
 ```sh
-./bin/overseas-ops preflight --archive ../nginx-overseas-cache-v2.0.0-rc.5-linux-amd64.tar.gz --checksums ../SHA256SUMS --json
+./bin/overseas-ops preflight --archive ../nginx-overseas-cache-v2.0.0-rc.6-linux-amd64.tar.gz --checksums ../SHA256SUMS --json
 sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --deep --json
 sudo /opt/overseas-cache-v2/bin/overseas-ops doctor --bundle ./doctor.json
 ```
