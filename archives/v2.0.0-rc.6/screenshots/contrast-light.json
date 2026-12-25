@@ -1,0 +1,74 @@
+[
+  {
+    "a": "--text",
+    "b": "--bg",
+    "minimum": 4.5,
+    "ratio": 16.574388430040496
+  },
+  {
+    "a": "--text",
+    "b": "--panel",
+    "minimum": 4.5,
+    "ratio": 17.756264715186326
+  },
+  {
+    "a": "--muted",
+    "b": "--panel",
+    "minimum": 4.5,
+    "ratio": 7.455177810447525
+  },
+  {
+    "a": "--muted",
+    "b": "--bg",
+    "minimum": 4.5,
+    "ratio": 6.95895306965632
+  },
+  {
+    "a": "--faint",
+    "b": "--panel",
+    "minimum": 4.5,
+    "ratio": 6.288529680665899
+  },
+  {
+    "a": "--primary-ink",
+    "b": "--primary",
+    "minimum": 4.5,
+    "ratio": 15.242876560928476
+  },
+  {
+    "a": "--good",
+    "b": "--good-surface",
+    "minimum": 4.5,
+    "ratio": 6.856236340873569
+  },
+  {
+    "a": "--warn",
+    "b": "--warn-surface",
+    "minimum": 4.5,
+    "ratio": 7.02835029032566
+  },
+  {
+    "a": "--bad",
+    "b": "--bad-surface",
+    "minimum": 4.5,
+    "ratio": 7.5465504729458095
+  },
+  {
+    "a": "--input",
+    "b": "--field",
+    "minimum": 3,
+    "ratio": 3.681809735461505
+  },
+  {
+    "a": "--focus",
+    "b": "--panel",
+    "minimum": 3,
+    "ratio": 6.09972980752698
+  },
+  {
+    "a": "--chart",
+    "b": "--panel",
+    "minimum": 3,
+    "ratio": 5.74183648145415
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "id": 17568266755,
+  "node_id": "MDg6QXJ0aWZhY3QxNzU2ODI2Njc1NQ==",
+  "name": "console-before-after",
+  "size_in_bytes": 19948804,
+  "url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/17568266755",
+  "archive_download_url": "https://api.github.com/repos/yikkrrtykj/nginx-overseas-cache/actions/artifacts/17568266755/zip",
+  "expired": false,
+  "digest": "sha256:bd79e3da4da0d768d5c554fb2972ee7f2e153e61e25c329522dd9f543ff901a8",
+  "created_at": "2026-12-22T16:21:32Z",
+  "updated_at": "2026-12-22T16:21:32Z",
+  "expires_at": "2027-03-22T16:19:10Z",
+  "workflow_run": {
+    "id": 51107631352,
+    "repository_id": 1332081523,
+    "head_repository_id": 1332081523,
+    "head_branch": "main",
+    "head_sha": "eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad"
+  }
+}
