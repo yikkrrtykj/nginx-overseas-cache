@@ -102,16 +102,16 @@ func TestConsoleFileCacheHitAndInvalidation(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not-json"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConsoleFile(path, false, &cache, now); err == nil || cache.valid {
-		t.Fatalf("invalid JSON should fail and invalidate cache, err=%v valid=%t", err, cache.valid)
+	if _, err := readConsoleFile(path, false, &cache, now); err == nil || !cache.Empty() {
+		t.Fatalf("invalid JSON should fail and invalidate cache, err=%v valid=%t", err, !cache.Empty())
 	}
 
 	// Missing file invalidates cache.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConsoleFile(path, false, &cache, now); err == nil || cache.valid {
-		t.Fatalf("missing file should fail and invalidate cache, err=%v valid=%t", err, cache.valid)
+	if _, err := readConsoleFile(path, false, &cache, now); err == nil || !cache.Empty() {
+		t.Fatalf("missing file should fail and invalidate cache, err=%v valid=%t", err, !cache.Empty())
 	}
 
 	// rootOnly=true rejects non-root-owned directory/file when running unprivileged.
@@ -200,8 +200,8 @@ func TestBuildIdentityCacheHitAndInvalidation(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if gotV, _, _ := readBuildIdentityFile(path, false, &cache, now); gotV != "" || cache.valid {
-		t.Fatalf("missing build.json should return empty and invalidate cache: %q valid=%t", gotV, cache.valid)
+	if gotV, _, _ := readBuildIdentityFile(path, false, &cache, now); gotV != "" || !cache.Empty() {
+		t.Fatalf("missing build.json should return empty and invalidate cache: %q valid=%t", gotV, !cache.Empty())
 	}
 
 	// rootOnly=true rejects non-root-owned temp file when running unprivileged.

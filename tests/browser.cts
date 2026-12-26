@@ -122,9 +122,11 @@ async function verifyHealthConsole(page: Page, url: string) {
   ];
   let current = scenarios[0]!;
   let failedEndpoints: string[] = [];
+  let trafficRequests = 0;
   const pattern = url + '/api/v2/{diagnostics,traffic,status}';
   const handle: Parameters<Page['route']>[1] = route => {
     const endpoint = new URL(route.request().url()).pathname;
+    if (endpoint.endsWith('/traffic')) trafficRequests++;
     if (failedEndpoints.some(name => endpoint.endsWith('/' + name))) {
       return route.fulfill({status: 503, json: {ok: false}});
     }
@@ -294,6 +296,25 @@ async function verifyHealthConsole(page: Page, url: string) {
       assert.equal(await page.locator('#health-alarm').isVisible(), failures.includes('diagnostics'));
       if (failures.includes('diagnostics')) await whenText(page, '#diag-alerts', '诊断 API 不可用');
     }
+    // Return during the first background poll, before it can mark traffic stale.
+    failedEndpoints = [];
+    await navigate(page, 'diagnostics');
+    trafficRequests = 0;
+    await page.route(url + '/api/v2/status', async route => {
+      await navigate(page, 'overview');
+      await route.fallback();
+    }, {times: 1});
+    await page.waitForResponse(url + '/api/v2/status');
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+    assert.equal(trafficRequests, 1);
+    // A skipped traffic request is not evidence of an API outage.
+    await navigate(page, 'diagnostics');
+    failedEndpoints = ['status', 'diagnostics'];
+    await page.waitForResponse(url + '/api/v2/status');
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+    assert.equal(trafficRequests, 1);
+    assert.match(await page.locator('#diag-alerts').innerText(), /诊断 API 不可用/);
+    await navigate(page, 'overview');
     failedEndpoints = ['diagnostics', 'traffic', 'status'];
     await page.locator('#refresh').click();
     await whenText(page, '#diag-alerts', '管理 API 不可用');

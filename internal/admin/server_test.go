@@ -259,6 +259,11 @@ func TestTrafficCacheHitAndInvalidation(t *testing.T) {
 		t.Fatalf("future entry stayed suppressed by cache: %+v", afterFuture)
 	}
 
+	// A clock correction in the same bucket must hide the future request again.
+	if got := cache.read(file, futureBase); got.Entries != 1 || got.ResponseBytes != 100 {
+		t.Fatalf("cached future entry after clock correction: %+v", got)
+	}
+
 	// Concurrent reads must be race-free.
 	var wg sync.WaitGroup
 	for range 8 {
@@ -282,7 +287,7 @@ func TestTrafficCacheHitAndInvalidation(t *testing.T) {
 	if got := cache.read(file, futureLine.Add(3*time.Second)); got.State != "unavailable" {
 		t.Fatalf("removed file returned %+v", got)
 	}
-	if cache.valid {
+	if !cache.Empty() {
 		t.Fatal("cache stayed valid after file removal")
 	}
 }

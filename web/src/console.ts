@@ -30,7 +30,6 @@ function renderStatus(data: Status | undefined, reason: string, configured?: boo
 let activePoll: AbortController | undefined;
 let rendererConfigured: boolean | undefined;
 let trafficStale = false;
-let queuedTrafficPoll = false;
 async function poll(includeTraffic = currentPage() === 'overview'): Promise<void> {
   if (activePoll || document.visibilityState === 'hidden') return;
   const attempt = new AbortController();
@@ -41,7 +40,7 @@ async function poll(includeTraffic = currentPage() === 'overview'): Promise<void
   try {
     const [status, traffic, system] = await Promise.allSettled([
       request<{ status: Status }>('status', undefined, signal(5000)),
-      includeTraffic ? request<{ traffic: Traffic }>('traffic', undefined, signal(5000)) : Promise.resolve(undefined),
+      includeTraffic ? request<{ traffic: Traffic }>('traffic', undefined, signal(5000)) : undefined,
       request<{ diagnostics: Diagnostics }>('diagnostics', undefined, signal(4000)),
     ]);
     if (attempt.signal.aborted) return;
@@ -49,31 +48,15 @@ async function poll(includeTraffic = currentPage() === 'overview'): Promise<void
     const diagnostics = system.status === 'fulfilled' ? system.value.diagnostics : undefined;
     rendererConfigured = diagnostics?.rendererConfigured ?? rendererConfigured;
     renderStatus(connection, status.status === 'rejected' ? message(status.reason) : '', rendererConfigured);
-    if (includeTraffic) {
-      trafficStale = false;
-      if (traffic.status === 'fulfilled' && traffic.value) {
-        renderTraffic(traffic.value.traffic, '', rendererConfigured);
-      } else if (traffic.status === 'rejected') {
-        renderTraffic(undefined, message(traffic.reason));
-      }
-    } else {
-      trafficStale = true;
-    }
-    const allDown = includeTraffic
-      ? status.status === 'rejected' && traffic.status === 'rejected'
-      : status.status === 'rejected';
-    renderHealth(diagnostics, connection, allDown);
+    trafficStale = !includeTraffic;
+    if (traffic.status === 'rejected') renderTraffic(undefined, message(traffic.reason));
+    else if (traffic.value) renderTraffic(traffic.value.traffic, '', rendererConfigured);
+    renderHealth(diagnostics, connection, status.status === 'rejected' && traffic.status === 'rejected');
   } finally {
     activePoll = undefined;
     refresh.disabled = false;
-    if (attempt.signal.aborted && document.visibilityState === 'visible') {
-      const retryTraffic = includeTraffic || trafficStale;
-      if (retryTraffic) queuedTrafficPoll = false;
-      void poll(retryTraffic);
-    } else if (queuedTrafficPoll && document.visibilityState === 'visible') {
-      queuedTrafficPoll = false;
-      void poll(true);
-    }
+    // Navigation may have happened while a background poll was in flight.
+    if (attempt.signal.aborted || (!includeTraffic && currentPage() === 'overview')) void poll();
   }
 }
 initializeTheme();
@@ -85,10 +68,7 @@ document.addEventListener('visibilitychange', () => {
   else activePoll?.abort();
 });
 window.addEventListener('hashchange', () => {
-  if (currentPage() === 'overview' && trafficStale) {
-    if (activePoll) queuedTrafficPoll = true;
-    else void poll(true);
-  }
+  if (currentPage() === 'overview' && trafficStale) void poll();
 });
 window.setInterval(() => void poll(), 3000);
 initializeConfiguration();

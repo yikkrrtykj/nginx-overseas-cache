@@ -5,7 +5,7 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && git rev-parse --show-toplevel)
 
 read_baseline() {
     local name=$1 key
-    read -r key commit tree version < <(awk -v key="$name" '$1==key' "$repo/tests/qualification/baselines.tsv")
+    read -r key commit tree version < <(awk -v key="$name" '$1==key' "$repo/tests/qualification/baselines.tsv") || exit 2
     [[ $key == "$name" && $commit =~ ^[0-9a-f]{40}$ && $tree =~ ^[0-9a-f]{40}$ ]]
     [[ $(git -C "$repo" rev-parse --verify "$commit^{tree}") == "$tree" ]]
 }
@@ -17,8 +17,8 @@ fi
 
 scratch=$(mktemp -d)
 cleanup() {
-    for name in original prior rc1 rc2 rc3 rc4 rc5 rc6; do
-        if [[ -d $scratch/$name ]]; then git -C "$repo" worktree remove --force "$scratch/$name"; fi
+    for dir in "$scratch"/*; do
+        if [[ -d $dir ]]; then git -C "$repo" worktree remove --force "$dir"; fi
     done
     rmdir "$scratch"
 }
@@ -41,15 +41,12 @@ build() {
     for artifact in "$scratch/$name/dist/"*; do cp -- "$artifact" "$repo/$name-dist/"; done
 }
 
-case "${1:-both}" in
-    original) build original ;;
-    prior) build prior ;;
-    rc1) build rc1 ;;
-    rc2) build rc2 ;;
-    rc3) build rc3 ;;
-    rc4) build rc4 ;;
-    rc5) build rc5 ;;
-    rc6) build rc6 ;;
-    both) build original; build prior ;;
-    *) exit 2 ;;
-esac
+name=${1:-both}
+if [[ $name == both ]]; then
+    build original
+    build prior
+elif [[ $name =~ ^(original|prior|rc[1-9][0-9]*)$ ]]; then
+    build "$name"
+else
+    exit 2
+fi
