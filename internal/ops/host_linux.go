@@ -12,9 +12,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
+
+	"github.com/yikkrrtykj/nginx-overseas-cache/internal/ops/filecache"
 )
 
 const (
@@ -203,59 +204,46 @@ func (r *Report) platform(ctx context.Context) {
 	}
 }
 
-type buildIdentityCache struct {
-	mu      sync.Mutex
-	valid   bool
-	path    string
-	info    os.FileInfo
-	version string
-	commit  string
-	tree    string
+// Check ownership and size on every lookup. On a miss readRegular repeats
+// these checks on the opened descriptor.
+func readCachedJSON[T any](path string, limit int64, rootOnly bool, cache *filecache.Cache[T], now time.Time, valid func(T) bool) (T, error) {
+	var zero T
+	info, err := os.Lstat(path)
+	if err != nil {
+		cache.Clear()
+		return zero, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit || (rootOnly && !rootOwned(info, 0022)) {
+		cache.Clear()
+		return zero, errors.New("untrusted or unsupported file")
+	}
+	if value, ok := cache.Load(path, info, now); ok {
+		return value, nil
+	}
+	data, opened, err := readRegular(path, limit, rootOnly)
+	if err != nil {
+		cache.Clear()
+		return zero, err
+	}
+	var value T
+	if json.Unmarshal(data, &value) != nil || !valid(value) {
+		cache.Clear()
+		return zero, errors.New("invalid JSON snapshot")
+	}
+	cache.Store(path, opened, value)
+	return value, nil
 }
+
+type buildIdentity struct{ Version, Commit, Tree string }
+type buildIdentityCache = filecache.Cache[buildIdentity]
 
 var buildMetaCache buildIdentityCache
 
-func (c *buildIdentityCache) invalidate() {
-	c.mu.Lock()
-	c.valid = false
-	c.info = nil
-	c.path = ""
-	c.version, c.commit, c.tree = "", "", ""
-	c.mu.Unlock()
-}
-
 func readBuildIdentityFile(path string, rootOnly bool, cache *buildIdentityCache, now time.Time) (version, commit, tree string) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 8192 || (rootOnly && !rootOwned(info, 0022)) {
-		cache.invalidate()
-		return "", "", ""
-	}
-	cache.mu.Lock()
-	if cache.valid && cache.path == path && os.SameFile(cache.info, info) &&
-		cache.info.Size() == info.Size() && cache.info.ModTime().Equal(info.ModTime()) &&
-		now.Sub(info.ModTime()) > 50*time.Millisecond {
-		v, cm, tr := cache.version, cache.commit, cache.tree
-		cache.mu.Unlock()
-		return v, cm, tr
-	}
-	cache.mu.Unlock()
-	data, openedInfo, err := readRegular(path, 8192, rootOnly)
-	if err != nil {
-		cache.invalidate()
-		return "", "", ""
-	}
-	var build struct{ Version, Commit, Tree string }
-	if json.Unmarshal(data, &build) == nil && tokenVersion.MatchString(build.Version) && shaPattern.MatchString(build.Commit) && shaPattern.MatchString(build.Tree) {
-		cache.mu.Lock()
-		cache.valid = true
-		cache.path = path
-		cache.info = openedInfo
-		cache.version, cache.commit, cache.tree = build.Version, build.Commit, build.Tree
-		cache.mu.Unlock()
-		return build.Version, build.Commit, build.Tree
-	}
-	cache.invalidate()
-	return "", "", ""
+	build, _ := readCachedJSON(path, 8192, rootOnly, cache, now, func(b buildIdentity) bool {
+		return tokenVersion.MatchString(b.Version) && shaPattern.MatchString(b.Commit) && shaPattern.MatchString(b.Tree)
+	})
+	return build.Version, build.Commit, build.Tree
 }
 
 func (r *Report) buildIdentity() {
