@@ -11,7 +11,7 @@ rc.6 builds on `rc.5` with Go `1.27.5` and `golang.org/x/net v0.65.0` (`golang.o
 - [Browser screenshots (synthetic fixture data)](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/11854cff88d3d3ccab448f4edbbb32755285ee84/archives/v2.0.0-rc.6/screenshots)
 - [Historical rc.5 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5)
 
-Owner VMware and site acceptance remain pending in [Issue #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13). PRODUCTION HOLD. Direct upgrades from `rc.4` or `rc.5` are supported after taking a pre-upgrade VMware snapshot. The real APT and `needrestart` trigger chain awaits separate qualification.
+Owner VMware and site acceptance remain pending in [Issue #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13). PRODUCTION HOLD. Direct upgrades from `rc.4` or `rc.5` are supported after taking a pre-upgrade VMware snapshot. The real APT and `needrestart` trigger chain awaits separate qualification. Post-rc.6 commits on `main` include PR #28 and subsequent cache, clock, console, and installer maintenance fixes, while the immutable `v2.0.0-rc.6` archive remains pinned to `eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad`.
 
 ## rc.5 baseline
 

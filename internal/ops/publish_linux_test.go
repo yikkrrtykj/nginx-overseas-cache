@@ -52,13 +52,18 @@ func TestDiagnosticCheckRetainsLastObservationAndRecovers(t *testing.T) {
 func TestRunningImageObservationSurvivesSuccessfulLifecyclePolls(t *testing.T) {
 	now := healthTestTime
 	matches, mismatch := true, false
-	previous := Service{Active: "active", ObservedAt: &now, RunningMatchesDisk: &mismatch}
+	previous := Service{Active: "active", State: Fail, ObservedAt: &now, RunningMatchesDisk: &mismatch}
 	for i := 1; i <= 14; i++ {
 		at := now.Add(time.Duration(i) * fastInterval)
-		next := preserveMismatch(Service{Active: "active", ObservedAt: &at}, previous)
+		next := preserveMismatch(Service{Active: "active", State: Warn, ObservedAt: &at}, previous)
 		if !next.ObservedAt.Equal(at) || next.ImageObservedAt == nil || !next.ImageObservedAt.Equal(now) ||
-			!next.ImageRetained || next.RunningMatchesDisk == nil || *next.RunningMatchesDisk {
+			!next.ImageRetained || next.State != Fail || next.RunningMatchesDisk == nil || *next.RunningMatchesDisk {
 			t.Fatalf("poll %d lost or refreshed the original image observation: %+v", i, next)
+		}
+		report := ConsoleReport{At: at, Services: []Service{next}}
+		report.classify(at)
+		if report.Freshness != "FAIL" {
+			t.Fatalf("poll %d legacy freshness = %s; want FAIL", i, report.Freshness)
 		}
 		previous = next
 	}

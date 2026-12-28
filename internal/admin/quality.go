@@ -36,7 +36,10 @@ func (q *qualityTracker) observe(s status, now time.Time) *connectionQuality {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	current := [3]uint64{s.Reconnects, s.SlowDisconnects, s.QueueOverflows}
-	if !s.GeneratedAt.Before(q.observed) && s.GeneratedAt != q.observed {
+	if s.GeneratedAt.Before(q.observed) {
+		q.growth = [3]time.Time{}
+		q.observed, q.uptime, q.counts = s.GeneratedAt, s.UptimeSeconds, current
+	} else if s.GeneratedAt.After(q.observed) {
 		gap := s.GeneratedAt.Sub(q.observed)
 		uptimeDelta := time.Duration(s.UptimeSeconds-q.uptime) * time.Second
 		reset := q.observed.IsZero() || gap > 10*time.Second || uptimeDelta < gap-2*time.Second
@@ -56,7 +59,8 @@ func (q *qualityTracker) observe(s status, now time.Time) *connectionQuality {
 		q.observed, q.uptime, q.counts = s.GeneratedAt, s.UptimeSeconds, current
 	}
 	for i, id := range []string{"reconnects", "slowDisconnects", "queueOverflows"} {
-		if s.LocalClients > 0 && !q.growth[i].IsZero() && now.Sub(q.growth[i]) <= 15*time.Second {
+		age := now.Sub(q.growth[i])
+		if s.LocalClients > 0 && !q.growth[i].IsZero() && age >= -2*time.Second && age <= 15*time.Second {
 			out.RecentGrowth = append(out.RecentGrowth, id)
 		}
 	}

@@ -21,7 +21,7 @@ for dependency in apt-get apt-cache curl gpg tar sha256sum systemctl flock runus
 done
 exec 8>/run/overseas-cache-nginx-preparation.lock
 flock -n 8 || die 'another Nginx preparation is active'
-if [[ -d /etc/nginx ]]; then nginx -t -q || die 'fix the preexisting Nginx configuration first'; fi
+if [[ -d /etc/nginx ]] && command -v nginx >/dev/null; then nginx -t -q || die 'fix the preexisting Nginx configuration first'; fi
 
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT

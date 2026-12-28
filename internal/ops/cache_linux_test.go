@@ -114,6 +114,21 @@ func TestConsoleFileCacheHitAndInvalidation(t *testing.T) {
 		t.Fatalf("missing file should fail and invalidate cache, err=%v valid=%t", err, !cache.Empty())
 	}
 
+	// Disk-sourced Health and Management fields must be stripped before caching.
+	payload := `{"schemaVersion":2,"health":{"state":"healthy"},"management":{"policy":"loopback"}}`
+	if err := os.WriteFile(path, []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		got, err := readConsoleFile(path, false, &cache, now)
+		if err != nil || got.Health != nil || got.Management != nil {
+			t.Fatalf("read %d leaked disk Health/Management: health=%+v management=%+v err=%v", i, got.Health, got.Management, err)
+		}
+	}
+
 	// rootOnly=true rejects non-root-owned directory/file when running unprivileged.
 	if os.Geteuid() != 0 {
 		writeConsoleJSON(path, 500, 1024, true, mtime)

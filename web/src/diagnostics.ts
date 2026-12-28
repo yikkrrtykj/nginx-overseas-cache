@@ -105,6 +105,7 @@ const recoveryLabels: Record<string, string> = {
 };
 const bindingReasons: Record<string, string> = {
   'configured-address': '配置地址', 'fixed-lan': '固定地址', 'pinned-lan': '固定接口与子网',
+  'loopback-ready': '回环监听就绪', 'listener-ready': '监听就绪',
   'fixed-address-migrated': '同网段迁移', 'approved-subnet-unavailable': '核准子网不可用',
   'fixed-address-subnet-unverified': '子网未经授权', 'management-interface-ambiguous': '接口存在歧义',
   'bind-failed': '监听失败', 'port-in-use': '端口被占用', 'listener-stopped': '监听停止',
@@ -180,7 +181,7 @@ export function renderHealth(data: Diagnostics | undefined, connection: Status |
   write('system-uptime', unavailable ? undefined : durationLabel(current?.uptimeSeconds));
   for (const id of ['nginx', 'fanout', 'admin']) {
     const entry = h?.services.find(service => service.id === id);
-    const stale = unavailable ? '数据过期' : entry && evidenceLabels[entry.evidence.state];
+    const stale = entry ? (unavailable ? '数据过期' : evidenceLabels[entry.evidence.state]) : undefined;
     const code = entry?.lifecycle;
     const failed = code === 'failed' || code === 'stopped' || code === 'unavailable' || entry?.version === 'mismatch';
     let label = entry?.version === 'mismatch' ? versionLabels.mismatch : code ? lifecycleLabels[code] : '状态未知';
@@ -208,7 +209,13 @@ export function renderHealth(data: Diagnostics | undefined, connection: Status |
   ]);
   const management = current?.management;
   const scopes = { loopback: '回环', lan: 'LAN' };
-  const policy = { loopback: '仅回环', pinned: '固定 LAN 子网', explicit: '明确配置' };
+  const policy = {
+    loopback: '仅回环',
+    pinned: '固定 LAN 子网',
+    'pinned-lan': '固定 LAN 子网',
+    'fixed-lan': '固定 LAN 地址',
+    explicit: '明确配置',
+  };
   updateFacts('management-state', management ? [
     ['访问策略', policy[management.policy as keyof typeof policy] ?? management.policy],
     ...management.listeners.map(listener => [

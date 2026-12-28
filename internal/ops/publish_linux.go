@@ -68,7 +68,13 @@ func readConsoleFile(path string, rootOnly bool, cache *consoleFileCache, now ti
 			return ConsoleReport{}, err
 		}
 	}
-	report, err := readCachedJSON(path, 24<<10, rootOnly, cache, now, func(r ConsoleReport) bool { return r.Schema == 2 })
+	report, err := readCachedJSON(path, 24<<10, rootOnly, cache, now, func(r *ConsoleReport) bool {
+		if r.Schema != 2 {
+			return false
+		}
+		r.Health, r.Management = nil, nil
+		return true
+	})
 	return cloneConsoleReport(report), err
 }
 
@@ -214,7 +220,7 @@ func (report *ConsoleReport) fast(ctx context.Context) {
 func preserveMismatch(next, previous Service) Service {
 	if next.Active == "active" && next.RunningMatchesDisk == nil &&
 		previous.RunningMatchesDisk != nil && !*previous.RunningMatchesDisk {
-		next.RunningMatchesDisk, next.ExecutableIdentity, next.ImageRetained = previous.RunningMatchesDisk, Fail, true
+		next.RunningMatchesDisk, next.ExecutableIdentity, next.State, next.ImageRetained = previous.RunningMatchesDisk, Fail, Fail, true
 		next.ImageObservedAt = imageObservationTime(previous)
 	}
 	return next

@@ -206,7 +206,7 @@ func (r *Report) platform(ctx context.Context) {
 
 // Check ownership and size on every lookup. On a miss readRegular repeats
 // these checks on the opened descriptor.
-func readCachedJSON[T any](path string, limit int64, rootOnly bool, cache *filecache.Cache[T], now time.Time, valid func(T) bool) (T, error) {
+func readCachedJSON[T any](path string, limit int64, rootOnly bool, cache *filecache.Cache[T], now time.Time, valid func(*T) bool) (T, error) {
 	var zero T
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -226,11 +226,11 @@ func readCachedJSON[T any](path string, limit int64, rootOnly bool, cache *filec
 		return zero, err
 	}
 	var value T
-	if json.Unmarshal(data, &value) != nil || !valid(value) {
+	if json.Unmarshal(data, &value) != nil || !valid(&value) {
 		cache.Clear()
 		return zero, errors.New("invalid JSON snapshot")
 	}
-	cache.Store(path, opened, value)
+	cache.Store(path, opened, now, value)
 	return value, nil
 }
 
@@ -240,7 +240,7 @@ type buildIdentityCache = filecache.Cache[buildIdentity]
 var buildMetaCache buildIdentityCache
 
 func readBuildIdentityFile(path string, rootOnly bool, cache *buildIdentityCache, now time.Time) (version, commit, tree string) {
-	build, _ := readCachedJSON(path, 8192, rootOnly, cache, now, func(b buildIdentity) bool {
+	build, _ := readCachedJSON(path, 8192, rootOnly, cache, now, func(b *buildIdentity) bool {
 		return tokenVersion.MatchString(b.Version) && shaPattern.MatchString(b.Commit) && shaPattern.MatchString(b.Tree)
 	})
 	return build.Version, build.Commit, build.Tree

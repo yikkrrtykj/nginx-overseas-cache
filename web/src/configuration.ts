@@ -136,7 +136,7 @@ function changedSource(): void {
 async function discover(event: SubmitEvent): Promise<void> {
   event.preventDefault();
   await perform('discover', async () => {
-    reidentify = true;
+    if (identified) reidentify = true;
     const current = ++generation;
     const abort = new AbortController();
     scanner = abort;
