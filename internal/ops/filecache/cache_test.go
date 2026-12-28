@@ -13,8 +13,8 @@ func TestLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	var c Cache[int]
-	c.Store(path, info, 42)
 	now := info.ModTime().Add(time.Second)
+	c.Store(path, info, now, 42)
 	if value, ok := c.Load(path, info, now); !ok || value != 42 {
 		t.Fatal("missed unchanged snapshot")
 	}
@@ -24,6 +24,20 @@ func TestLookup(t *testing.T) {
 	if _, ok := c.Load(path, info, info.ModTime().Add(50*time.Millisecond)); ok {
 		t.Fatal("ignored mtime guard")
 	}
+	// Storing within 50ms of mtime must clear the cache rather than pinning a racy read.
+	c.Store(path, info, info.ModTime().Add(50*time.Millisecond), 99)
+	if !c.Empty() {
+		t.Fatal("stored snapshot at 50ms mtime boundary")
+	}
+	if _, ok := c.Load(path, info, now); ok {
+		t.Fatal("served snapshot stored at 50ms mtime boundary")
+	}
+	// Storing with future mtime must also refuse to cache.
+	c.Store(path, info, info.ModTime().Add(-time.Second), 7)
+	if !c.Empty() {
+		t.Fatal("stored snapshot with future mtime")
+	}
+	c.Store(path, info, now, 42)
 	c.Clear()
 	if _, ok := c.Load(path, info, now); ok {
 		t.Fatal("reused cleared snapshot")

@@ -4,7 +4,7 @@
 
 **当前工程候选** [v2.0.0-rc.6](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/11854cff88d3d3ccab448f4edbbb32755285ee84/archives/v2.0.0-rc.6) 已通过隔离工程验收（29/29 PASS），等待 Owner VMware 与现场签核。**PRODUCTION HOLD**。
 
-产品提交为 `eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad`，Tree 为 `f019630c450e6160bdbc37ba7d14a162c12d7aa5`，永久归档提交为 `11854cff88d3d3ccab448f4edbbb32755285ee84`。本版合入 Go `1.27.5` / `golang.org/x/net v0.65.0` 安全修复（`govulncheck@v1.11.0` 零漏洞）及发布包/CI/Admin 缓存/轮询与 Nginx 配置优化。README 由独立的文档分支更新，产品包由上述产品提交构建。
+产品提交为 `eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad`，Tree 为 `f019630c450e6160bdbc37ba7d14a162c12d7aa5`，永久归档提交为 `11854cff88d3d3ccab448f4edbbb32755285ee84`。本版合入 Go `1.27.5` / `golang.org/x/net v0.65.0` 安全修复（`govulncheck@v1.11.0` 零漏洞）及发布包/CI/Admin 缓存/轮询与 Nginx 配置优化。README 由独立的文档分支更新，产品包由上述产品提交构建；`main` 在 `rc.6` 之后已继续合入 PR #28 及后续缓存、时钟、控制台与安装脚本维护修复，不可变 `v2.0.0-rc.6` 归档仍固定于 `eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad`。
 
 | 下载 | SHA-256 |
 |---|---|

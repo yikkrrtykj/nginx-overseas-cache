@@ -163,7 +163,7 @@ func (c *trafficCache) read(path string, now time.Time) Traffic {
 			c.Clear()
 			return out
 		}
-		c.Store(path, opened, out)
+		c.Store(path, opened, now, out)
 	}
 	// Only the cache owns the parsed collections. Callers may mutate their copies.
 	out.Points, out.Counts = slices.Clone(out.Points), maps.Clone(out.Counts)

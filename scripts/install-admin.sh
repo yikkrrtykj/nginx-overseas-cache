@@ -637,7 +637,7 @@ cat > "$workspace/logrotate" <<'EOF'
 /var/log/overseas-cache/traffic.log {
     daily
     rotate 7
-    size 20M
+    maxsize 20M
     missingok
     notifempty
     compress

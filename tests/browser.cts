@@ -84,9 +84,9 @@ async function verifyHealthConsole(page: Page, url: string) {
     {name: 'full-diagnostics', patch: {disk: {...base.disk!, usedBytes: 470 * 2 ** 20, reservedBytes: 42 * 2 ** 20}},
       open: true, detail: {
         recovery: {phase: 'recovered', current: true, observedAt},
-        management: {policy: 'pinned', policyPreserved: true, requiresAuthorization: false, listeners: [
+        management: {policy: 'pinned-lan', policyPreserved: true, requiresAuthorization: false, listeners: [
           {scope: 'lan', state: 'available', reason: 'fixed-lan', observedAt},
-          {scope: 'loopback', state: 'available', reason: 'loopback', observedAt},
+          {scope: 'loopback', state: 'available', reason: 'loopback-ready', observedAt},
         ]},
         maintenance: {observedAt, aptDailyTimer: 'active', aptUpgradeTimer: 'active', periodicUnattendedUpgrade: 'enabled',
           securityUpdates: 'enabled', serviceRestarts: 'list-only', automaticReboot: 'false', activity: 'idle', rebootRequired: 'false'},
@@ -122,11 +122,15 @@ async function verifyHealthConsole(page: Page, url: string) {
   ];
   let current = scenarios[0]!;
   let failedEndpoints: string[] = [];
+  let abortedEndpoints: string[] = [];
   let trafficRequests = 0;
   const pattern = url + '/api/v2/{diagnostics,traffic,status}';
   const handle: Parameters<Page['route']>[1] = route => {
     const endpoint = new URL(route.request().url()).pathname;
     if (endpoint.endsWith('/traffic')) trafficRequests++;
+    if (abortedEndpoints.some(name => endpoint.endsWith('/' + name))) {
+      return route.abort('connectionrefused');
+    }
     if (failedEndpoints.some(name => endpoint.endsWith('/' + name))) {
       return route.fulfill({status: 503, json: {ok: false}});
     }
@@ -169,6 +173,12 @@ async function verifyHealthConsole(page: Page, url: string) {
       if (scenario.name === 'normal-idle') {
         await whenText(page, '#cache-counts', '采样窗内暂无请求');
         assert.equal(await page.locator('#reconnects').textContent(), '0');
+      }
+      if (scenario.name === 'full-diagnostics') {
+        await whenText(page, '#management-state', '固定 LAN 子网');
+        const mgmtText = await page.locator('#management-state').innerText();
+        assert.match(mgmtText, /回环监听就绪/);
+        assert.doesNotMatch(mgmtText, /pinned-lan|loopback-ready/);
       }
       if (scenario.business) {
         await whenText(page, '#hit-rate', '75.0%');
@@ -314,6 +324,16 @@ async function verifyHealthConsole(page: Page, url: string) {
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
     assert.equal(trafficRequests, 1);
     assert.match(await page.locator('#diag-alerts').innerText(), /诊断 API 不可用/);
+    // A transport outage on both polled endpoints escalates even when traffic is skipped.
+    failedEndpoints = [];
+    abortedEndpoints = ['status', 'diagnostics'];
+    const failedStatus = page.waitForEvent('requestfailed', req => req.url().endsWith('/api/v2/status'));
+    await failedStatus;
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+    assert.equal(trafficRequests, 1);
+    assert.match(await page.locator('#diag-alerts').innerText(), /管理 API 不可用/);
+    assert.equal(await page.locator('#system-badge').textContent(), '系统异常');
+    abortedEndpoints = [];
     await navigate(page, 'overview');
     failedEndpoints = ['diagnostics', 'traffic', 'status'];
     await page.locator('#refresh').click();
@@ -617,6 +637,10 @@ async function run() {
     await page.screenshot({ path: path.join(artifact, 'v2-login.png') });
     await login(page, url, oldPassword);
     await whenText(page, '#local-clients', '29');
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#refresh')?.disabled);
+    for (const id of ['nginx', 'fanout', 'admin']) {
+      assert.equal(await page.locator('#health-' + id).getAttribute('data-tone'), 'unknown', id + ' should be unknown before first sample');
+    }
     assert.deepEqual(await page.locator('.main-nav a').allTextContents(), ['运行总览', '上游配置', '共享连接', '系统诊断']);
     assert.equal(await page.locator('#advanced-diagnostics').count(), 0);
     await verifyLayouts(page, url);
@@ -707,8 +731,17 @@ async function run() {
     assert.equal(await page.locator('#inspector').isVisible(), false);
 
     await navigate(page, 'configuration');
-    await page.locator('#source').fill('https://origin.example/render?channelId=new-stage&accountId=renderer&token=synthetic-browser-token');
     const scan = url + '/api/v2/discover';
+    // A failed initial discovery must not permanently lock manual validation/save.
+    await page.route(scan, route => route.fulfill({
+      status: 400, json: {ok: false, message: '无法连接目标地址'},
+    }), {times: 1});
+    await page.locator('#source').fill('https://unreachable.invalid/render');
+    await page.locator('#discover').click();
+    await whenText(page, '#discovery-result', '无法连接目标地址');
+    assert.equal(await page.locator('#save').isEnabled(), true);
+    assert.equal(await page.locator('#validate-config').isEnabled(), true);
+    await page.locator('#source').fill('https://origin.example/render?channelId=new-stage&accountId=renderer&token=synthetic-browser-token');
     const partialWarning = '扫描时间达到上限，当前结果来自已完成的请求。';
     await page.route(scan, async route => {
       const response = await route.fetch();

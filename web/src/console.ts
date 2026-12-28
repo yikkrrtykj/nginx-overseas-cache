@@ -1,4 +1,4 @@
-import { request, type Diagnostics, type Status, type Traffic } from './api.js';
+import { request, RequestError, type Diagnostics, type Status, type Traffic } from './api.js';
 import { button, element, message, write } from './components.js';
 import { initializeConfiguration } from './configuration.js';
 import { renderConnections } from './connections.js';
@@ -51,7 +51,11 @@ async function poll(includeTraffic = currentPage() === 'overview'): Promise<void
     trafficStale = !includeTraffic;
     if (traffic.status === 'rejected') renderTraffic(undefined, message(traffic.reason));
     else if (traffic.value) renderTraffic(traffic.value.traffic, '', rendererConfigured);
-    renderHealth(diagnostics, connection, status.status === 'rejected' && traffic.status === 'rejected');
+    const transportFailed = status.status === 'rejected' && system.status === 'rejected' && (
+      traffic.status === 'rejected' ||
+      (!includeTraffic && !(status.reason instanceof RequestError) && !(system.reason instanceof RequestError))
+    );
+    renderHealth(diagnostics, connection, transportFailed);
   } finally {
     activePoll = undefined;
     refresh.disabled = false;

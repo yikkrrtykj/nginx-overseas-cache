@@ -290,6 +290,33 @@ func TestTrafficCacheHitAndInvalidation(t *testing.T) {
 	if !cache.Empty() {
 		t.Fatal("cache stayed valid after file removal")
 	}
+
+	// Reading within 50ms of mtime must not pin a snapshot across same-size, same-mtime overwrites.
+	racyTime := time.Date(2026, 12, 22, 10, 20, 0, 0, time.UTC)
+	racy1 := fmt.Sprintf("{\"time\":%q,\"route\":\"templates\",\"status\":200,\"bytes\":100,\"cache\":\"HIT\",\"upstream\":\"-\"}\n", racyTime.Format(time.RFC3339))
+	racy2 := fmt.Sprintf("{\"time\":%q,\"route\":\"templates\",\"status\":200,\"bytes\":200,\"cache\":\"HIT\",\"upstream\":\"-\"}\n", racyTime.Format(time.RFC3339))
+	if len(racy1) != len(racy2) {
+		t.Fatalf("fixture lengths differ: %d vs %d", len(racy1), len(racy2))
+	}
+	if err := os.WriteFile(file, []byte(racy1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, racyTime, racyTime); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.read(file, racyTime.Add(10*time.Millisecond)); got.ResponseBytes != 100 || !cache.Empty() {
+		t.Fatalf("racy read pinned cache: got=%+v empty=%t", got, cache.Empty())
+	}
+	// Overwrite in place on the same inode with identical byte size and mtime.
+	if err := os.WriteFile(file, []byte(racy2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, racyTime, racyTime); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.read(file, racyTime.Add(time.Second)); got.ResponseBytes != 200 {
+		t.Fatalf("same-mtime overwrite served stale cached value: %+v", got)
+	}
 }
 
 func TestBrowserFixture(t *testing.T) {
