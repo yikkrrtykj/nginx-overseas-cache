@@ -1,6 +1,19 @@
 # V2.0.0 release preparation
 
-## rc.6 candidate
+## rc.7 candidate
+
+rc.7 builds on `rc.6` with PR #28 (overview traffic refresh after background polling, tighter non-overview outage detection, same-bucket traffic clock correction, shared `internal/ops/filecache`, and qualification script cleanup) and PR #29 (`filecache.Cache.Store` 50 ms / future-`mtime` guard, `qualityTracker` backward clock jump recovery, non-overview transport outage escalation, failed initial discovery keeping manual save enabled, missing-vs-stale core service tone, management policy/reason label alignment, disk `Health`/`Management` stripping, `preserveMismatch` `State = Fail`, logrotate `maxsize 20M`, `prepare-nginx.sh` binary guard, and doc sync). The exact candidate comes from product commit `7e48c29f6dd6b5845ca0f4a8e8e7f1bd7e7ad898`, Tree `6837f09fa9dcd7b06a70a979ce0b3d310e6bde5e`. The archive commit is `544ea8ce8ac762fc1f4942a8ee499996fdd664ed`, built from official Artifact `18044178907` (run `52284377384`).
+
+- [Permanent candidate ZIP](https://raw.githubusercontent.com/yikkrrtykj/nginx-overseas-cache/544ea8ce8ac762fc1f4942a8ee499996fdd664ed/archives/v2.0.0-rc.7/release.zip)
+- [Archive, SHA256 and evidence index](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/544ea8ce8ac762fc1f4942a8ee499996fdd664ed/archives/v2.0.0-rc.7/ARCHIVE.md)
+- [CI evidence (29/29 PASS)](https://github.com/yikkrrtykj/nginx-overseas-cache/blob/544ea8ce8ac762fc1f4942a8ee499996fdd664ed/archives/v2.0.0-rc.7/CI.json)
+- [V2 verification (7/7)](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/52280820473) · [Deployment recovery (7/7)](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/52280842292) · [Release + A05 12/12 (15/15)](https://github.com/yikkrrtykj/nginx-overseas-cache/actions/runs/52284377384)
+- [Browser screenshots (synthetic fixture data)](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/544ea8ce8ac762fc1f4942a8ee499996fdd664ed/archives/v2.0.0-rc.7/screenshots)
+- [Historical rc.6 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/11854cff88d3d3ccab448f4edbbb32755285ee84/archives/v2.0.0-rc.6)
+
+Owner VMware and site acceptance remain pending in [Issue #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13). PRODUCTION HOLD. Direct upgrades from `rc.4`, `rc.5`, or `rc.6` are supported after taking a pre-upgrade VMware snapshot. The real APT and `needrestart` trigger chain awaits separate qualification.
+
+## rc.6 baseline
 
 rc.6 builds on `rc.5` with Go `1.27.5` and `golang.org/x/net v0.65.0` (`golang.org/x/text v0.45.0`) remediating `GO-2026-7038`, `GO-2026-7049`, `GO-2026-7051`, and `GO-2026-7052`, alongside PR #26 optimizations (stale `rc.3` screenshot removal, reusable `workflow_dispatch` CI flags, Admin caches for `traffic.log` / console snapshots / `build.json`, overview-scoped background traffic polling, and Nginx `location /templates-auth/` deduplication). The exact candidate comes from product commit `eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad`, Tree `f019630c450e6160bdbc37ba7d14a162c12d7aa5`. The archive commit is `11854cff88d3d3ccab448f4edbbb32755285ee84`, built from official Artifact `17685497545` (run `51387479593`).
 
@@ -11,7 +24,7 @@ rc.6 builds on `rc.5` with Go `1.27.5` and `golang.org/x/net v0.65.0` (`golang.o
 - [Browser screenshots (synthetic fixture data)](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/11854cff88d3d3ccab448f4edbbb32755285ee84/archives/v2.0.0-rc.6/screenshots)
 - [Historical rc.5 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/bd41fcbf55fa0da99cb2748d84558eebbd656580/archives/v2.0.0-rc.5)
 
-Owner VMware and site acceptance remain pending in [Issue #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13). PRODUCTION HOLD. Direct upgrades from `rc.4` or `rc.5` are supported after taking a pre-upgrade VMware snapshot. The real APT and `needrestart` trigger chain awaits separate qualification. Post-rc.6 commits on `main` include PR #28 and subsequent cache, clock, console, and installer maintenance fixes, while the immutable `v2.0.0-rc.6` archive remains pinned to `eb04541e1f1f6d1fe64070b79c3cf3883edcd5ad`.
+Owner VMware and site acceptance remain pending in [Issue #13](https://github.com/yikkrrtykj/nginx-overseas-cache/issues/13). PRODUCTION HOLD. Direct upgrades from `rc.4` or `rc.5` are supported after taking a pre-upgrade VMware snapshot. The real APT and `needrestart` trigger chain awaits separate qualification.
 
 ## rc.5 baseline
 
@@ -111,6 +124,7 @@ required.
 | `bash tests/qualification/build-baselines.sh rc4` | Exact merged rc.4 in `rc4-dist/`, independently of the [rc.4 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.4) |
 | `bash tests/qualification/build-baselines.sh rc5` | Exact merged rc.5 in `rc5-dist/`, independently of the [rc.5 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.5) |
 | `bash tests/qualification/build-baselines.sh rc6` | Exact merged rc.6 in `rc6-dist/`, independently of the [rc.6 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.6) |
+| `bash tests/qualification/build-baselines.sh rc7` | Exact merged rc.7 in `rc7-dist/`, independently of the [rc.7 archive](https://github.com/yikkrrtykj/nginx-overseas-cache/tree/archive/v2.0.0-rc.7) |
 
 Historical V2 builds use detached worktrees and the corresponding commit's
 original release builder. Archive `BASELINE.txt` and `SHA256SUMS` with any
